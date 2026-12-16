@@ -1,10 +1,34 @@
 /*
  * Glas: the phone app for a Glas mirror. Sign in, pair a mirror with the code it shows, then
- * change its settings. The mirror picks up a change within a few seconds.
+ * change its settings and commutes. The mirror picks up a change within a few seconds.
  *
  * Open it with ?demo to try it without an account. Nothing is saved in the demo.
  */
 import { demoBackend, supabaseBackend } from "./backend.js";
+
+// What an email link brought the person here for, read before Supabase takes the link apart:
+// confirming their account, choosing a new password, or a link that no longer works.
+// Or coming back from connecting Outlook.
+const OUTLOOK_PROBLEMS = {
+	cancelled: "Outlook isn't connected: the Microsoft sign-in was cancelled.",
+	expired: "That sign-in took too long. Connect Outlook again.",
+	microsoft: "Microsoft didn't connect Outlook. Try again. A work or school account may need its IT admin to approve Glas."
+};
+const landing = (() => {
+	const params = new URLSearchParams(location.hash.slice(1));
+	const error = params.get("error_code") || params.get("error");
+	const outlook = params.get("outlook");
+	if (error || outlook) history.replaceState(null, "", location.pathname + location.search);
+	let message = "";
+	if (error === "otp_expired") message = "That link has expired or was already used. Ask for a new one.";
+	else if (error) message = params.get("error_description") || "That link didn't work. Ask for a new one.";
+	return {
+		type: params.get("type"),
+		error: message,
+		outlookConnected: outlook === "connected",
+		outlookError: outlook === "error" ? OUTLOOK_PROBLEMS[params.get("reason")] ?? OUTLOOK_PROBLEMS.microsoft : ""
+	};
+})();
 
 const api = new URLSearchParams(location.search).has("demo") ? demoBackend() : supabaseBackend();
 const root = document.getElementById("app");
@@ -12,23 +36,31 @@ const root = document.getElementById("app");
 const NEWS = [["nyt", "NYT"], ["bbc", "BBC"], ["npr", "NPR"], ["none", "Off"]];
 const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const MANAGED = ["ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "news", "sleepAfterSeconds"];
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MANAGED = ["ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds"];
+const MAX_COMMUTES = 3; // The mirror shows the first three.
+const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
 const REFRESH_MS = 15000;
 
 const state = {
-	screen: "loading", // loading, auth, checkEmail, pair, choose, settings
+	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, settings, commute
 	authMode: "signIn", // signIn or signUp
+	emailSentFor: "signUp", // what the check-your-email screen is about: signUp or reset
 	email: "",
 	password: "",
+	newPassword: "",
 	code: "",
 	mirrors: [],
 	mirrorId: null,
 	draft: null, // the settings form while it's being edited
 	saved: "", // the draft as last saved, to tell whether anything changed
-	locationOpen: false,
-	places: [],
-	placesMessage: "",
+	commuteIndex: null, // the commute being edited
+	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute
+	search: null, // an open place search: { target: location, home or commute, query, results, message }
+	outlook: null, // the connected Outlook account: { email, needsReconnect }
+	outlookError: "",
+	outlookBusy: false,
 	error: "",
 	notice: "",
 	busy: false
@@ -40,6 +72,8 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ 
 const pad = (n) => String(n).padStart(2, "0");
 const current = () => state.mirrors.find((mirror) => mirror.id === state.mirrorId);
 const dirty = () => state.draft !== null && JSON.stringify(state.draft) !== state.saved;
+const editing = () => state.draft?.commutes[state.commuteIndex];
+const shortPlace = (label) => String(label ?? "").split(",")[0];
 
 function ago (ms) {
 	const minutes = Math.round(ms / 60000);
@@ -53,6 +87,34 @@ function status (mirror) {
 	if (!mirror?.last_seen_at) return { online: false, text: "Hasn't connected yet" };
 	const age = Date.now() - Date.parse(mirror.last_seen_at);
 	return age < ONLINE_MS ? { online: true, text: "Online" } : { online: false, text: `Offline · last seen ${ago(age)}` };
+}
+
+// "07:30" the way the mirror shows the time: "7:30 am" or "07:30".
+function clockTime (time, timeFormat) {
+	if (!time) return "";
+	if (timeFormat === 24) return time;
+	const [hours, minutes] = time.split(":").map(Number);
+	return `${(hours + 11) % 12 + 1}:${pad(minutes)} ${hours < 12 ? "am" : "pm"}`;
+}
+
+function daysText (days) {
+	const sorted = [...days].sort((a, b) => a - b);
+	const key = sorted.join();
+	if (key === "0,1,2,3,4,5,6") return "Every day";
+	if (key === "1,2,3,4,5") return "Weekdays";
+	if (key === "0,6") return "Weekends";
+	const short = (day) => DAY_NAMES[day].slice(0, 3);
+	const run = sorted.length >= 3 && sorted.every((day, i) => i === 0 || day === sorted[i - 1] + 1);
+	return run ? `${short(sorted[0])}–${short(sorted.at(-1))}` : sorted.map(short).join(", ");
+}
+
+// A commute's hours: "7:00–9:30 am", "11:00 am–1:00 pm" or "07:00–09:30".
+function hoursText (from, until, timeFormat) {
+	if (timeFormat === 24) return `${from}–${until}`;
+	const start = clockTime(from, 12);
+	const end = clockTime(until, 12);
+	const samePeriod = start.slice(-2) === end.slice(-2);
+	return `${samePeriod ? start.slice(0, -3) : start}–${end}`;
 }
 
 // The form's values, from a mirror's saved settings. Unset settings show the mirror's defaults.
@@ -69,6 +131,18 @@ function toDraft (mirror) {
 		timeFormat: settings.timeFormat ?? 12,
 		holidays: settings.holidays ?? true,
 		calendarUrl: settings.calendars?.[0]?.url ?? "",
+		outlookAgenda: settings.outlookAgenda ?? true,
+		outlookMail: settings.outlookMail ?? true,
+		home: settings.home ?? null,
+		commutes: (settings.commutes ?? []).map((commute) => ({
+			name: commute.name ?? "Commute",
+			label: commute.label ?? "",
+			placeId: commute.placeId ?? "",
+			days: commute.days ?? [1, 2, 3, 4, 5],
+			from: commute.from ?? "07:00",
+			until: commute.until ?? "09:30",
+			arriveBy: commute.arriveBy ?? ""
+		})),
 		news: settings.news ?? "nyt",
 		sleepAfterSeconds: settings.sleepAfterSeconds ?? 30
 	};
@@ -85,10 +159,25 @@ function fromDraft (draft, previous) {
 	if (draft.location) settings.location = draft.location;
 	const calendarUrl = draft.calendarUrl.trim();
 	settings.calendars = calendarUrl ? [{ name: "Calendar", url: calendarUrl }] : [];
+	if (draft.home) settings.home = draft.home;
+	settings.commutes = draft.commutes.map((commute) => {
+		const saved = {
+			name: commute.name.trim(),
+			label: commute.label,
+			placeId: commute.placeId,
+			days: [...commute.days].sort((a, b) => a - b),
+			from: commute.from,
+			until: commute.until
+		};
+		if (commute.arriveBy) saved.arriveBy = commute.arriveBy;
+		return saved;
+	});
 	Object.assign(settings, {
 		units: draft.units,
 		timeFormat: draft.timeFormat,
 		holidays: draft.holidays,
+		outlookAgenda: draft.outlookAgenda,
+		outlookMail: draft.outlookMail,
 		news: draft.news,
 		sleepAfterSeconds: draft.sleepAfterSeconds
 	});
@@ -102,19 +191,37 @@ function validate (draft) {
 	if (Boolean(draft.birthdayMonth) !== Boolean(draft.birthdayDay)) return "Choose both the month and the day of your birthday, or neither.";
 	const url = draft.calendarUrl.trim();
 	if (url && !(/^(https?|webcal):\/\/\S+$/i).test(url)) return "That doesn't look like a calendar link. Paste the whole link, from https:// or webcal:// to the end.";
+	for (const commute of draft.commutes) {
+		const name = commute.name.trim();
+		if (!name) return "Give each commute a name.";
+		if (name.length > 30) return `Keep "${name.slice(0, 30)}…" under 30 characters.`;
+		if (!commute.placeId) return `Choose where ${name} is.`;
+		if (commute.days.length === 0) return `Choose the days to show ${name}.`;
+		if (!commute.from || !commute.until || commute.from >= commute.until) return `${name}: the hours to show it need to end after they start.`;
+	}
+	if (draft.commutes.length > 0 && !draft.home) return "Add your home address. Commutes start from there.";
 	return "";
 }
 
 // ---------- flow ----------
 
-function show (screen) {
+function show (screen, scroll = 0) {
 	state.screen = screen;
 	render();
+	window.scrollTo(0, scroll);
 }
 
 async function boot () {
+	state.outlookError = landing.outlookError; // shown with the Outlook settings, after signing in if need be
 	try {
+		if (landing.error) {
+			state.error = landing.error;
+			return show("auth");
+		}
 		if (!(await api.session())) return show("auth");
+		if (landing.type === "recovery") return show("newPassword");
+		if (landing.type === "signup") flash("Your email is confirmed. Welcome to Glas.");
+		if (landing.outlookConnected) flash("Outlook is connected. Your mirror shows it within a few minutes.");
 		await loadMirrors();
 	} catch (error) {
 		state.error = error.message;
@@ -123,7 +230,9 @@ async function boot () {
 }
 
 async function loadMirrors (selectId) {
-	state.mirrors = await api.mirrors();
+	const [mirrors, outlook] = await Promise.all([api.mirrors(), api.outlook().catch(() => state.outlook)]);
+	state.mirrors = mirrors;
+	state.outlook = outlook;
 	if (state.mirrors.length === 0) return show("pair");
 	const mirror = state.mirrors.find((candidate) => candidate.id === (selectId ?? state.mirrorId))
 		?? (state.mirrors.length === 1 ? state.mirrors[0] : null);
@@ -135,8 +244,8 @@ function openMirror (mirror) {
 	state.mirrorId = mirror.id;
 	state.draft = toDraft(mirror);
 	state.saved = JSON.stringify(state.draft);
-	state.locationOpen = false;
-	state.places = [];
+	state.commuteIndex = null;
+	state.search = null;
 	state.error = "";
 	show("settings");
 }
@@ -154,6 +263,23 @@ async function busy (work) {
 		state.busy = false;
 		render();
 	}
+}
+
+function flash (message) {
+	state.notice = message;
+	setTimeout(() => {
+		state.notice = "";
+		root.querySelector(".toast")?.remove();
+	}, 4000);
+}
+
+// After closing a commute that never got a destination, drop it: it was added and abandoned.
+function leaveCommute () {
+	const commute = editing();
+	if (commute && !commute.placeId) state.draft.commutes.splice(state.commuteIndex, 1);
+	state.commuteIndex = null;
+	state.search = null;
+	state.error = "";
 }
 
 const actions = {
@@ -175,6 +301,7 @@ const actions = {
 			} else {
 				const { needsConfirmation } = await api.signUp(email.trim(), password);
 				state.password = "";
+				state.emailSentFor = "signUp";
 				if (needsConfirmation) show("checkEmail");
 				else await loadMirrors();
 			}
@@ -191,6 +318,36 @@ const actions = {
 		state.authMode = "signIn";
 		state.error = "";
 		show("auth");
+	},
+
+	forgot () {
+		state.error = "";
+		show("forgot");
+	},
+
+	async sendReset () {
+		if (!(/^\S+@\S+\.\S+$/).test(state.email.trim())) {
+			state.error = "Enter the email you use for Glas.";
+			return render();
+		}
+		await busy(async () => {
+			await api.resetPassword(state.email.trim());
+			state.emailSentFor = "reset";
+			show("checkEmail");
+		});
+	},
+
+	async savePassword () {
+		if (state.newPassword.length < 8) {
+			state.error = "Use a password of at least 8 characters.";
+			return render();
+		}
+		await busy(async () => {
+			await api.updatePassword(state.newPassword);
+			state.newPassword = "";
+			flash("Password changed.");
+			await loadMirrors();
+		});
 	},
 
 	async pair () {
@@ -239,21 +396,118 @@ const actions = {
 		render();
 	},
 
-	changeLocation () {
-		state.locationOpen = !state.locationOpen;
-		state.places = [];
-		state.placesMessage = "";
+	// ----- Outlook -----
+
+	async connectOutlook () {
+		if (dirty() && !confirm("Connecting Outlook leaves this page. Leave without saving your changes?")) return;
+		state.outlookBusy = true;
+		state.outlookError = "";
 		render();
-		root.querySelector("[data-field='placeQuery']")?.focus();
+		try {
+			const url = await api.connectOutlook();
+			if (url) return location.assign(url); // Microsoft brings them back here.
+			state.outlook = await api.outlook();
+			flash("Outlook is connected. Your mirror shows it within a few minutes.");
+		} catch (error) {
+			state.outlookError = error.message;
+		}
+		state.outlookBusy = false;
+		render();
+	},
+
+	async disconnectOutlook () {
+		if (!confirm("Disconnect Outlook? Your mirrors stop showing your calendar and mail, and Glas forgets your Microsoft sign-in.")) return;
+		state.outlookBusy = true;
+		state.outlookError = "";
+		render();
+		try {
+			await api.disconnectOutlook();
+			state.outlook = null;
+		} catch (error) {
+			state.outlookError = error.message;
+		}
+		state.outlookBusy = false;
+		render();
+	},
+
+	// ----- place search, for the weather, home and commutes -----
+
+	openSearch (element) {
+		const { target } = element.dataset;
+		state.search = state.search?.target === target ? null : { target, query: "", results: [], message: "" };
+		render();
+		root.querySelector("[data-search]")?.focus();
 	},
 
 	pickPlace (element) {
-		const place = state.places[Number(element.dataset.index)];
-		state.draft.location = { name: place.name, lat: place.lat, lon: place.lon };
-		state.locationOpen = false;
-		state.places = [];
+		const place = state.search.results[Number(element.dataset.index)];
+		const label = place.detail ? `${place.name}, ${place.detail}` : place.name;
+		if (state.search.target === "location") state.draft.location = { name: place.name, lat: place.lat, lon: place.lon };
+		else if (state.search.target === "home") state.draft.home = { label, placeId: place.placeId };
+		else Object.assign(editing(), { label, placeId: place.placeId });
+		state.search = null;
 		render();
 	},
+
+	removeHome () {
+		state.draft.home = null;
+		state.search = null;
+		render();
+	},
+
+	// ----- commutes -----
+
+	addCommute () {
+		state.draft.commutes.push({
+			name: state.draft.commutes.length === 0 ? "Work" : "Commute",
+			label: "",
+			placeId: "",
+			days: [1, 2, 3, 4, 5],
+			from: "07:00",
+			until: "09:30",
+			arriveBy: ""
+		});
+		state.commuteIndex = state.draft.commutes.length - 1;
+		state.search = { target: "commute", query: "", results: [], message: "" };
+		state.error = "";
+		state.settingsScroll = window.scrollY;
+		show("commute");
+		root.querySelector("[data-search]")?.focus();
+	},
+
+	editCommute (element) {
+		state.commuteIndex = Number(element.dataset.index);
+		state.search = null;
+		state.error = "";
+		state.settingsScroll = window.scrollY;
+		show("commute");
+	},
+
+	closeCommute () {
+		leaveCommute();
+		show("settings", state.settingsScroll);
+	},
+
+	deleteCommute () {
+		state.draft.commutes.splice(state.commuteIndex, 1);
+		state.commuteIndex = null;
+		state.search = null;
+		show("settings", state.settingsScroll);
+	},
+
+	toggleDay (element) {
+		const day = Number(element.dataset.day);
+		const commute = editing();
+		commute.days = commute.days.includes(day) ? commute.days.filter((d) => d !== day) : [...commute.days, day];
+		render();
+	},
+
+	clearArrive () {
+		editing().arriveBy = "";
+		render();
+	},
+
+	// ----- saving and the account -----
 
 	async save () {
 		const problem = validate(state.draft);
@@ -284,61 +538,83 @@ const actions = {
 	async signOut () {
 		if (dirty() && !confirm("Sign out without saving your changes?")) return;
 		await api.signOut();
-		Object.assign(state, { mirrors: [], mirrorId: null, draft: null, saved: "", authMode: "signIn", error: "" });
+		Object.assign(state, { mirrors: [], mirrorId: null, draft: null, saved: "", commuteIndex: null, search: null, outlook: null, outlookError: "", authMode: "signIn", error: "" });
 		show("auth");
 	}
 };
 
-function flash (message) {
-	state.notice = message;
-	setTimeout(() => {
-		state.notice = "";
-		root.querySelector(".toast")?.remove();
-	}, 4000);
-}
-
-// ---------- location search (Open-Meteo's free geocoder) ----------
+// ---------- place search ----------
 
 let searchTimer = null;
+let searchTicket = 0;
+
+// Cities for the weather, from Open-Meteo's free geocoder.
+async function findCities (text) {
+	try {
+		const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=6&language=en&format=json`;
+		const data = await (await fetch(url)).json();
+		return (data.results ?? []).map((place) => ({
+			name: [place.name, place.admin1].filter(Boolean).join(", "),
+			detail: place.country ?? "",
+			lat: Math.round(place.latitude * 10000) / 10000,
+			lon: Math.round(place.longitude * 10000) / 10000
+		}));
+	} catch {
+		throw new Error("Can't search right now. Check your connection.");
+	}
+}
+
+// Addresses for home and commutes, from Google Maps through Mirror OS Cloud.
+async function findAddresses (text) {
+	const near = state.draft.location ?? DEFAULT_PLACE;
+	const places = await api.places(text, { lat: near.lat, lon: near.lon });
+	return places.map((place) => ({ name: place.name, detail: place.address, placeId: place.placeId }));
+}
 
 function searchPlaces (query) {
+	const search = state.search;
+	if (!search) return;
+	search.query = query;
 	clearTimeout(searchTimer);
 	const text = query.trim();
-	if (text.length < 2) {
-		state.places = [];
-		state.placesMessage = "";
-		return renderPlaces();
+	if (text.length < (search.target === "location" ? 2 : 3)) {
+		search.results = [];
+		search.message = "";
+		return renderResults();
 	}
+	const ticket = ++searchTicket;
 	searchTimer = setTimeout(async () => {
 		try {
-			const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=6&language=en&format=json`;
-			const data = await (await fetch(url)).json();
-			state.places = (data.results ?? []).map((place) => ({
-				name: [place.name, place.admin1].filter(Boolean).join(", "),
-				country: place.country ?? "",
-				lat: Math.round(place.latitude * 10000) / 10000,
-				lon: Math.round(place.longitude * 10000) / 10000
-			}));
-			state.placesMessage = state.places.length ? "" : "No places match that name.";
-		} catch {
-			state.places = [];
-			state.placesMessage = "Can't search right now. Check your connection.";
+			search.results = search.target === "location" ? await findCities(text) : await findAddresses(text);
+			search.message = search.results.length ? "" : "Nothing matches that.";
+		} catch (error) {
+			search.results = [];
+			search.message = error.message;
 		}
-		renderPlaces();
+		// Only show the answer to the latest search, still open.
+		if (ticket === searchTicket && state.search === search) renderResults();
 	}, 300);
 }
 
-function renderPlaces () {
-	const list = root.querySelector("#places");
-	if (list) list.innerHTML = placesHtml();
+function renderResults () {
+	const list = root.querySelector("#results");
+	if (list) list.innerHTML = resultsHtml();
 }
 
-function placesHtml () {
-	if (state.placesMessage) return `<div class="row muted">${escapeHtml(state.placesMessage)}</div>`;
-	return state.places.map((place, index) => `
+function resultsHtml () {
+	const search = state.search;
+	if (search.message) return `<div class="row muted">${escapeHtml(search.message)}</div>`;
+	return search.results.map((place, index) => `
 		<button class="row place" data-action="pickPlace" data-index="${index}">
-			<span>${escapeHtml(place.name)}</span><span class="muted">${escapeHtml(place.country)}</span>
+			<span class="place-name">${escapeHtml(place.name)}</span><span class="muted place-detail">${escapeHtml(place.detail)}</span>
 		</button>`).join("");
+}
+
+function searchHtml (placeholder) {
+	return `
+		<div class="row"><input type="search" class="search" data-search value="${escapeHtml(state.search.query)}" placeholder="${escapeHtml(placeholder)}"
+			autocomplete="off" autocorrect="off" aria-label="${escapeHtml(placeholder)}"></div>
+		<div id="results">${resultsHtml()}</div>`;
 }
 
 // ---------- screens ----------
@@ -356,6 +632,59 @@ function errorHtml () {
 
 function demoBanner () {
 	return api.demo ? "<div class=\"demo\">Demo · nothing is saved</div>" : "";
+}
+
+function statusHtml () {
+	const { online, text } = status(current());
+	return `<div class="status" id="status"><span class="dot ${online ? "on" : ""}"></span>${escapeHtml(text)}</div>`;
+}
+
+// Slides up when there's something to save, or something wrong with it.
+function saveBar () {
+	return `
+		<div class="savebar ${dirty() || state.error ? "open" : ""}">
+			${errorHtml()}
+			<button class="button" data-action="save" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : "Save changes"}</button>
+		</div>`;
+}
+
+function outlookHtml () {
+	const account = state.outlook;
+	const problem = state.outlookError ? `<p class="error" role="alert">${escapeHtml(state.outlookError)}</p>` : "";
+	const busyText = (text) => (state.outlookBusy ? "One moment…" : text);
+	if (!account) {
+		return `
+		<div class="group">
+			<button class="row link-row" data-action="connectOutlook" ${state.outlookBusy ? "disabled" : ""}>${busyText("Connect Outlook")}</button>
+		</div>
+		${problem}
+		<p class="hint">Shows today's Outlook calendar, and who new mail in your Focused Inbox is from. You sign in with Microsoft: Glas never sees your password.</p>`;
+	}
+	const draft = state.draft;
+	return `
+		<div class="group">
+			<div class="row"><span class="label">Account</span><span class="muted place-detail">${escapeHtml(account.email)}</span></div>
+			${account.needsReconnect ? `
+			<button class="row link-row" data-action="connectOutlook" ${state.outlookBusy ? "disabled" : ""}>${busyText("Reconnect Outlook")}</button>` : `
+			<div class="row"><span class="label">Today's agenda</span>
+				<button class="switch" role="switch" aria-checked="${draft.outlookAgenda}" aria-label="Today's agenda" data-action="toggle" data-field="outlookAgenda"></button></div>
+			<div class="row"><span class="label">New mail</span>
+				<button class="switch" role="switch" aria-checked="${draft.outlookMail}" aria-label="New mail" data-action="toggle" data-field="outlookMail"></button></div>`}
+			<button class="row link-row danger" data-action="disconnectOutlook" ${state.outlookBusy ? "disabled" : ""}>Disconnect Outlook</button>
+		</div>
+		${problem}
+		<p class="hint">${account.needsReconnect
+			? "Microsoft signed Glas out of Outlook. Connect again to keep it on your mirror."
+			: "New mail shows who it's from and the subject, never the message."}</p>`;
+}
+
+function homeRow () {
+	const open = state.search?.target === "home";
+	const home = state.draft.home;
+	return `
+		<div class="row"><span class="label">Home</span>
+			<button class="value-button" data-action="openSearch" data-target="home">${home ? escapeHtml(shortPlace(home.label)) : "Add"} <span class="chevron">${open ? "⌃" : "›"}</span></button></div>
+		${open ? searchHtml("Search for your address") + (home ? "<button class=\"row link-row danger\" data-action=\"removeHome\">Remove home address</button>" : "") : ""}`;
 }
 
 const screens = {
@@ -378,17 +707,49 @@ const screens = {
 			${errorHtml()}
 			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "One moment…" : signUp ? "Create account" : "Sign in"}</button>
 		</form>
+		${signUp ? "" : "<p class=\"switch-line\"><button class=\"link\" data-action=\"forgot\">Forgot your password?</button></p>"}
 		<p class="switch-line">${signUp ? "Already have an account?" : "New to Glas?"}
 			<button class="link" data-action="switchAuth">${signUp ? "Sign in" : "Create an account"}</button></p>`;
 	},
+
+	forgot: () => `
+		<div class="intro">
+			<h1>Reset your password</h1>
+			<p class="lead">We'll email you a link to choose a new one.</p>
+		</div>
+		<form data-submit="sendReset" novalidate>
+			<div class="group">
+				<label class="row"><span class="label">Email</span>
+					<input type="email" data-auth="email" value="${escapeHtml(state.email)}" autocomplete="email" autocapitalize="off" inputmode="email" placeholder="you@example.com"></label>
+			</div>
+			${errorHtml()}
+			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "Sending…" : "Send link"}</button>
+		</form>
+		<p class="switch-line"><button class="link" data-action="backToSignIn">Back to sign in</button></p>`,
 
 	checkEmail: () => `
 		<div class="intro">
 			<div class="wordmark">Glas</div>
 			<h1>Check your email</h1>
-			<p class="lead">We sent a link to ${escapeHtml(state.email)}. Open it to confirm your account, then come back here and sign in.</p>
+			<p class="lead">${state.emailSentFor === "reset"
+				? `If ${escapeHtml(state.email)} has a Glas account, we've sent it a link. Open it on this phone to choose a new password.`
+				: `We sent a link to ${escapeHtml(state.email)}. Open it to confirm your account, then come back here and sign in.`}</p>
 		</div>
 		<button class="button" data-action="backToSignIn">Sign in</button>`,
+
+	newPassword: () => `
+		<div class="intro">
+			<h1>Choose a new password</h1>
+			<p class="lead">You'll use it to sign in to Glas from now on.</p>
+		</div>
+		<form data-submit="savePassword" novalidate>
+			<div class="group">
+				<label class="row"><span class="label">New password</span>
+					<input type="password" data-auth="newPassword" value="${escapeHtml(state.newPassword)}" autocomplete="new-password" placeholder="8 characters or more"></label>
+			</div>
+			${errorHtml()}
+			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : "Save password"}</button>
+		</form>`,
 
 	pair: () => `
 		<div class="intro">
@@ -418,13 +779,13 @@ const screens = {
 
 	settings: () => {
 		const draft = state.draft;
-		const { online, text } = status(current());
 		const days = Array.from({ length: 31 }, (_, i) => i + 1);
+		const locationOpen = state.search?.target === "location";
 		return `
 		<header class="top">
 			${state.mirrors.length > 1 ? "<button class=\"link back\" data-action=\"allMirrors\">‹ Mirrors</button>" : ""}
 			<input class="title-input" data-field="name" value="${escapeHtml(draft.name)}" maxlength="60" aria-label="Mirror name">
-			<div class="status" id="status"><span class="dot ${online ? "on" : ""}"></span>${escapeHtml(text)}</div>
+			${statusHtml()}
 		</header>
 
 		<h2 class="section-title">Greeting</h2>
@@ -442,10 +803,8 @@ const screens = {
 		<h2 class="section-title">Weather</h2>
 		<div class="group">
 			<div class="row"><span class="label">Location</span>
-				<button class="value-button" data-action="changeLocation">${escapeHtml(draft.location?.name || "Philadelphia")} <span class="chevron">${state.locationOpen ? "⌃" : "›"}</span></button></div>
-			${state.locationOpen ? `
-			<div class="row"><input type="search" class="search" data-field="placeQuery" placeholder="Search for a city" autocomplete="off" aria-label="Search for a city"></div>
-			<div id="places">${placesHtml()}</div>` : ""}
+				<button class="value-button" data-action="openSearch" data-target="location">${escapeHtml(draft.location?.name || DEFAULT_PLACE.name)} <span class="chevron">${locationOpen ? "⌃" : "›"}</span></button></div>
+			${locationOpen ? searchHtml("Search for a city") : ""}
 			<div class="row"><span class="label">Units</span>${segmented("units", [["imperial", "°F"], ["metric", "°C"]], "Units")}</div>
 		</div>
 
@@ -469,6 +828,21 @@ const screens = {
 			<p>Anyone with this link can see your calendar. Glas keeps it only in your account and on your mirror.</p>
 		</details>
 
+		<h2 class="section-title">Outlook</h2>
+		${outlookHtml()}
+
+		<h2 class="section-title">Commute</h2>
+		<div class="group">
+			${homeRow()}
+			${draft.commutes.map((commute, index) => `
+			<button class="row place" data-action="editCommute" data-index="${index}">
+				<span class="place-name">${escapeHtml(commute.name)}</span>
+				<span class="muted place-detail">${escapeHtml(daysText(commute.days))} · ${escapeHtml(hoursText(commute.from, commute.until, draft.timeFormat))} <span class="chevron">›</span></span>
+			</button>`).join("")}
+			${draft.commutes.length < MAX_COMMUTES ? "<button class=\"row link-row\" data-action=\"addCommute\">Add a commute</button>" : ""}
+		</div>
+		<p class="hint">At those times, the mirror shows the drive from home with today's traffic.</p>
+
 		<h2 class="section-title">News</h2>
 		<div class="group">
 			<div class="row"><span class="label">Headlines</span>${segmented("news", NEWS, "News source")}</div>
@@ -485,19 +859,76 @@ const screens = {
 			<button class="link danger" data-action="remove">Remove this mirror</button>
 			<button class="link" data-action="signOut">Sign out</button>
 		</div>
+		${saveBar()}`;
+	},
 
-		<div class="savebar">
-			${errorHtml()}
-			<button class="button" data-action="save" ${state.busy || !dirty() ? "disabled" : ""}>${state.busy ? "Saving…" : "Save changes"}</button>
-		</div>`;
+	commute: () => {
+		const draft = state.draft;
+		const commute = editing();
+		const open = state.search?.target === "commute";
+		return `
+		<header class="top">
+			<button class="link back" data-action="closeCommute">‹ ${escapeHtml(draft.name.trim() || "Mirror")}</button>
+			<input class="title-input" data-commute-field="name" value="${escapeHtml(commute.name)}" maxlength="30" placeholder="Work" aria-label="Commute name">
+		</header>
+
+		<h2 class="section-title">Where to</h2>
+		<div class="group">
+			${draft.home ? "" : homeRow()}
+			<div class="row"><span class="label">Destination</span>
+				<button class="value-button" data-action="openSearch" data-target="commute">${commute.label ? escapeHtml(shortPlace(commute.label)) : "Choose"} <span class="chevron">${open ? "⌃" : "›"}</span></button></div>
+			${open ? searchHtml("Search for an address or a place") : ""}
+		</div>
+		<p class="hint">${draft.home ? `By car from home, ${escapeHtml(shortPlace(draft.home.label))}.` : "Commutes start from your home address."}</p>
+
+		<h2 class="section-title">When to show it</h2>
+		<div class="group">
+			<div class="row days" role="group" aria-label="Days">${[0, 1, 2, 3, 4, 5, 6].map((day) => `
+				<button class="day" data-action="toggleDay" data-day="${day}" aria-pressed="${commute.days.includes(day)}" aria-label="${DAY_NAMES[day]}">${DAY_NAMES[day][0]}</button>`).join("")}
+			</div>
+			<label class="row"><span class="label">From</span><input type="time" data-commute-field="from" value="${escapeHtml(commute.from)}"></label>
+			<label class="row"><span class="label">Until</span><input type="time" data-commute-field="until" value="${escapeHtml(commute.until)}"></label>
+		</div>
+
+		<h2 class="section-title">Arrival</h2>
+		<div class="group">
+			<label class="row"><span class="label">Arrive by</span><input type="time" data-commute-field="arriveBy" value="${escapeHtml(commute.arriveBy)}" aria-label="Arrive by (optional)"></label>
+		</div>
+		<p class="hint">Optional. The mirror then tells you when to leave.${commute.arriveBy ? " <button class=\"link\" data-action=\"clearArrive\">Clear</button>" : ""}</p>
+
+		<div class="footer">
+			<button class="link danger" data-action="deleteCommute">Delete this commute</button>
+		</div>
+		${saveBar()}`;
 	}
 };
 
+// The input that had focus, so it can have it back after the screen is redrawn.
+function focusKey () {
+	const element = document.activeElement;
+	for (const attribute of ["data-field", "data-commute-field", "data-auth"]) {
+		const value = element?.getAttribute?.(attribute);
+		if (value) return `[${attribute}='${value}']`;
+	}
+	if (element?.hasAttribute?.("data-search")) return "[data-search]";
+	if (element?.hasAttribute?.("data-code")) return "[data-code]";
+	return null;
+}
+
 function render () {
-	const focused = document.activeElement?.dataset?.field;
+	const focused = focusKey();
 	root.innerHTML = demoBanner() + screens[state.screen]()
 		+ (state.notice ? `<div class="toast" role="status">${escapeHtml(state.notice)}</div>` : "");
-	if (focused) root.querySelector(`[data-field='${focused}']`)?.focus();
+	if (focused) root.querySelector(focused)?.focus();
+}
+
+// Typing doesn't redraw the screen; it only updates the save bar.
+function changed () {
+	if (state.error) {
+		state.error = "";
+		root.querySelector(".savebar .error")?.remove();
+	}
+	root.querySelector(".savebar")?.classList.toggle("open", dirty());
 }
 
 // ---------- events ----------
@@ -514,36 +945,39 @@ root.addEventListener("submit", (event) => {
 	actions[event.target.dataset.submit]();
 });
 
-root.addEventListener("input", (event) => {
+function onInput (event) {
 	const target = event.target;
 	if (target.dataset.auth) {
 		state[target.dataset.auth] = target.value;
 	} else if (target.dataset.code !== undefined) {
 		state.code = target.value.toUpperCase();
 		target.value = state.code;
-	} else if (target.dataset.field === "placeQuery") {
+	} else if (target.hasAttribute("data-search")) {
 		searchPlaces(target.value);
+	} else if (target.dataset.commuteField && editing()) {
+		editing()[target.dataset.commuteField] = target.value;
+		changed();
 	} else if (target.dataset.field && state.draft) {
 		state.draft[target.dataset.field] = target.tagName === "SELECT" ? Number(target.value) : target.value;
-		if (state.error) {
-			state.error = "";
-			root.querySelector(".savebar .error")?.remove();
-		}
-		const save = root.querySelector("[data-action='save']");
-		if (save && !state.busy) save.disabled = !dirty();
+		changed();
 	}
+}
+
+root.addEventListener("input", onInput);
+// iOS's date and time pickers sometimes report only a change, not each input.
+root.addEventListener("change", (event) => {
+	if (event.target.type === "time") onInput(event);
 });
 
 // Keep the mirror's online status current without disturbing the form.
 setInterval(async () => {
-	if (state.screen !== "settings" || state.busy || document.hidden) return;
+	if (!["settings", "commute"].includes(state.screen) || state.busy || document.hidden) return;
 	try {
 		const fresh = (await api.mirrors()).find((mirror) => mirror.id === state.mirrorId);
 		if (!fresh) return;
 		state.mirrors = state.mirrors.map((mirror) => (mirror.id === fresh.id ? { ...mirror, last_seen_at: fresh.last_seen_at } : mirror));
-		const { online, text } = status(fresh);
 		const line = root.querySelector("#status");
-		if (line) line.innerHTML = `<span class="dot ${online ? "on" : ""}"></span>${escapeHtml(text)}`;
+		if (line) line.outerHTML = statusHtml();
 	} catch {
 		// Offline for a moment: try again next time.
 	}

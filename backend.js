@@ -13,9 +13,13 @@ const MESSAGES = [
 	[/email not confirmed/i, "Confirm your email first: open the link we sent you, then sign in."],
 	[/already registered/i, "There's already an account with that email. Sign in instead."],
 	[/password should be at least/i, "Use a password of at least 8 characters."],
-	[/rate limit|too many requests/i, "Too many tries. Wait a minute, then try again."],
-	[/failed to fetch|network/i, "Can't reach Glas. Check your connection and try again."]
+	[/should be different/i, "Choose a password you haven't used for Glas before."],
+	[/only request this after|rate limit|too many requests/i, "Too many tries. Wait a minute, then try again."],
+	[/failed to fetch|failed to send|network/i, "Can't reach Glas. Check your connection and try again."]
 ];
+
+// Where email links should bring people back to: this app, wherever it's served from.
+const appUrl = () => location.origin + location.pathname;
 
 function friendly (error) {
 	const message = error?.message ?? String(error);
@@ -28,8 +32,25 @@ function check ({ data, error }) {
 	return data;
 }
 
+// A Mirror OS Cloud function's answer, or its error in its own words.
+async function invoke (client, name, body) {
+	const { data, error } = await client.functions.invoke(name, { body });
+	if (error) {
+		let message = error.message;
+		try {
+			message = (await error.context.json()).error || message;
+		} catch {
+			// Not an answer from the function: keep the client's message.
+		}
+		throw friendly(new Error(message));
+	}
+	return data;
+}
+
 export function supabaseBackend () {
-	const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+	// Implicit flow: an email link carries the session itself, so it works even when it opens in
+	// Safari rather than in the app on the home screen.
+	const client = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "implicit", detectSessionInUrl: true } });
 
 	return {
 		demo: false,
@@ -47,13 +68,40 @@ export function supabaseBackend () {
 			const data = check(await client.auth.signUp({
 				email,
 				password,
-				options: { emailRedirectTo: location.origin + location.pathname }
+				options: { emailRedirectTo: appUrl() }
 			}));
 			return { needsConfirmation: !data.session };
 		},
 
 		async signOut () {
 			await client.auth.signOut();
+		},
+
+		async resetPassword (email) {
+			check(await client.auth.resetPasswordForEmail(email, { redirectTo: appUrl() }));
+		},
+
+		async updatePassword (password) {
+			check(await client.auth.updateUser({ password }));
+		},
+
+		// Address suggestions from Google Maps, through Mirror OS Cloud, which holds the key.
+		async places (input, near) {
+			return (await invoke(client, "commute", { action: "places", input, near })).places;
+		},
+
+		// The connected Outlook account, { email, needsReconnect }, or null.
+		async outlook () {
+			return check(await client.rpc("outlook_account"));
+		},
+
+		// Where to sign in with Microsoft. It comes back to this app when done.
+		async connectOutlook () {
+			return (await invoke(client, "outlook", { action: "connect", returnTo: appUrl() + location.search })).url;
+		},
+
+		async disconnectOutlook () {
+			check(await client.rpc("disconnect_outlook"));
 		},
 
 		async mirrors () {
@@ -74,11 +122,18 @@ export function supabaseBackend () {
 	};
 }
 
+const DEMO_PLACES = [
+	{ placeId: "demo-place-pine", name: "120 Pine Street", address: "Philadelphia, PA, USA" },
+	{ placeId: "demo-place-market", name: "1600 Market Street", address: "Philadelphia, PA, USA" },
+	{ placeId: "demo-place-station", name: "30th Street Station", address: "Philadelphia, PA, USA" }
+];
+
 export function demoBackend () {
 	const pause = (ms = 350) => new Promise((resolve) => setTimeout(resolve, ms));
 	const copy = (value) => JSON.parse(JSON.stringify(value));
 	let signedIn = false;
 	let mirrors = [];
+	let outlook = null;
 
 	return {
 		demo: true,
@@ -101,9 +156,40 @@ export function demoBackend () {
 			signedIn = false;
 		},
 
+		async resetPassword () {
+			await pause();
+		},
+
+		async updatePassword () {
+			await pause();
+		},
+
+		async places (input) {
+			await pause(200);
+			const words = input.toLowerCase().split(/\s+/).filter(Boolean);
+			const matches = DEMO_PLACES.filter((place) => words.some((word) => `${place.name} ${place.address}`.toLowerCase().includes(word)));
+			return matches.length ? matches : DEMO_PLACES;
+		},
+
 		async mirrors () {
 			await pause(150);
 			return copy(mirrors);
+		},
+
+		async outlook () {
+			return copy(outlook);
+		},
+
+		// No Microsoft sign-in in the demo: it connects straight away.
+		async connectOutlook () {
+			await pause(600);
+			outlook = { email: "you@outlook.com", needsReconnect: false };
+			return null;
+		},
+
+		async disconnectOutlook () {
+			await pause();
+			outlook = null;
 		},
 
 		// Any six letters or digits pair in the demo.
