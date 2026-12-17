@@ -1,7 +1,7 @@
 {
-	"name": "Glas",
-	"short_name": "Glas",
-	"description": "Set up and control your Glas mirror.",
+	"name": "Lumina",
+	"short_name": "Lumina",
+	"description": "Set up and control your Lumina Mirror.",
 	"start_url": "./",
 	"scope": "./",
 	"display": "standalone",

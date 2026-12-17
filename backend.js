@@ -13,9 +13,9 @@ const MESSAGES = [
 	[/email not confirmed/i, "Confirm your email first: open the link we sent you, then sign in."],
 	[/already registered/i, "There's already an account with that email. Sign in instead."],
 	[/password should be at least/i, "Use a password of at least 8 characters."],
-	[/should be different/i, "Choose a password you haven't used for Glas before."],
+	[/should be different/i, "Choose a password you haven't used for Lumina before."],
 	[/only request this after|rate limit|too many requests/i, "Too many tries. Wait a minute, then try again."],
-	[/failed to fetch|failed to send|network/i, "Can't reach Glas. Check your connection and try again."]
+	[/failed to fetch|failed to send|network/i, "Can't reach Lumina. Check your connection and try again."]
 ];
 
 // Where email links should bring people back to: this app, wherever it's served from.

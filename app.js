@@ -1,5 +1,5 @@
 /*
- * Glas: the phone app for a Glas mirror. Sign in, pair a mirror with the code it shows, then
+ * Lumina: the phone app for a Lumina Mirror. Sign in, pair a mirror with the code it shows, then
  * change its settings and commutes. The mirror picks up a change within a few seconds.
  *
  * Open it with ?demo to try it without an account. Nothing is saved in the demo.
@@ -12,7 +12,7 @@ import { demoBackend, supabaseBackend } from "./backend.js";
 const OUTLOOK_PROBLEMS = {
 	cancelled: "Outlook isn't connected: the Microsoft sign-in was cancelled.",
 	expired: "That sign-in took too long. Connect Outlook again.",
-	microsoft: "Microsoft didn't connect Outlook. Try again. A work or school account may need its IT admin to approve Glas."
+	microsoft: "Microsoft didn't connect Outlook. Try again. A work or school account may need its IT admin to approve Lumina."
 };
 const landing = (() => {
 	const params = new URLSearchParams(location.hash.slice(1));
@@ -220,7 +220,7 @@ async function boot () {
 		}
 		if (!(await api.session())) return show("auth");
 		if (landing.type === "recovery") return show("newPassword");
-		if (landing.type === "signup") flash("Your email is confirmed. Welcome to Glas.");
+		if (landing.type === "signup") flash("Your email is confirmed. Welcome to Lumina.");
 		if (landing.outlookConnected) flash("Outlook is connected. Your mirror shows it within a few minutes.");
 		await loadMirrors();
 	} catch (error) {
@@ -327,7 +327,7 @@ const actions = {
 
 	async sendReset () {
 		if (!(/^\S+@\S+\.\S+$/).test(state.email.trim())) {
-			state.error = "Enter the email you use for Glas.";
+			state.error = "Enter the email you use for Lumina.";
 			return render();
 		}
 		await busy(async () => {
@@ -416,7 +416,7 @@ const actions = {
 	},
 
 	async disconnectOutlook () {
-		if (!confirm("Disconnect Outlook? Your mirrors stop showing your calendar and mail, and Glas forgets your Microsoft sign-in.")) return;
+		if (!confirm("Disconnect Outlook? Your mirrors stop showing your calendar and mail, and Lumina forgets your Microsoft sign-in.")) return;
 		state.outlookBusy = true;
 		state.outlookError = "";
 		render();
@@ -658,7 +658,7 @@ function outlookHtml () {
 			<button class="row link-row" data-action="connectOutlook" ${state.outlookBusy ? "disabled" : ""}>${busyText("Connect Outlook")}</button>
 		</div>
 		${problem}
-		<p class="hint">Shows today's Outlook calendar, and who new mail in your Focused Inbox is from. You sign in with Microsoft: Glas never sees your password.</p>`;
+		<p class="hint">Shows today's Outlook calendar, and who new mail in your Focused Inbox is from. You sign in with Microsoft: Lumina never sees your password.</p>`;
 	}
 	const draft = state.draft;
 	return `
@@ -674,7 +674,7 @@ function outlookHtml () {
 		</div>
 		${problem}
 		<p class="hint">${account.needsReconnect
-			? "Microsoft signed Glas out of Outlook. Connect again to keep it on your mirror."
+			? "Microsoft signed Lumina out of Outlook. Connect again to keep it on your mirror."
 			: "New mail shows who it's from and the subject, never the message."}</p>`;
 }
 
@@ -688,13 +688,13 @@ function homeRow () {
 }
 
 const screens = {
-	loading: () => "<div class=\"center\"><div class=\"wordmark\">Glas</div></div>",
+	loading: () => "<div class=\"center\"><div class=\"wordmark\">Lumina</div></div>",
 
 	auth: () => {
 		const signUp = state.authMode === "signUp";
 		return `
 		<div class="intro">
-			<div class="wordmark">Glas</div>
+			<div class="wordmark">Lumina</div>
 			<p class="lead">${signUp ? "Create an account to set up your mirror." : "Sign in to set up and control your mirror."}</p>
 		</div>
 		<form data-submit="auth" novalidate>
@@ -708,7 +708,7 @@ const screens = {
 			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "One moment…" : signUp ? "Create account" : "Sign in"}</button>
 		</form>
 		${signUp ? "" : "<p class=\"switch-line\"><button class=\"link\" data-action=\"forgot\">Forgot your password?</button></p>"}
-		<p class="switch-line">${signUp ? "Already have an account?" : "New to Glas?"}
+		<p class="switch-line">${signUp ? "Already have an account?" : "New to Lumina?"}
 			<button class="link" data-action="switchAuth">${signUp ? "Sign in" : "Create an account"}</button></p>`;
 	},
 
@@ -729,10 +729,10 @@ const screens = {
 
 	checkEmail: () => `
 		<div class="intro">
-			<div class="wordmark">Glas</div>
+			<div class="wordmark">Lumina</div>
 			<h1>Check your email</h1>
 			<p class="lead">${state.emailSentFor === "reset"
-				? `If ${escapeHtml(state.email)} has a Glas account, we've sent it a link. Open it on this phone to choose a new password.`
+				? `If ${escapeHtml(state.email)} has a Lumina account, we've sent it a link. Open it on this phone to choose a new password.`
 				: `We sent a link to ${escapeHtml(state.email)}. Open it to confirm your account, then come back here and sign in.`}</p>
 		</div>
 		<button class="button" data-action="backToSignIn">Sign in</button>`,
@@ -740,7 +740,7 @@ const screens = {
 	newPassword: () => `
 		<div class="intro">
 			<h1>Choose a new password</h1>
-			<p class="lead">You'll use it to sign in to Glas from now on.</p>
+			<p class="lead">You'll use it to sign in to Lumina from now on.</p>
 		</div>
 		<form data-submit="savePassword" novalidate>
 			<div class="group">
@@ -825,7 +825,7 @@ const screens = {
 			<p><b>Google Calendar</b>, on a computer: Settings, then your calendar, then "Secret address in iCal format".</p>
 			<p><b>Outlook.com</b>: Settings, Calendar, Shared calendars, then publish your calendar and copy the ICS link.</p>
 			<p><b>iCloud</b>: in the Calendar app, share the calendar as a public calendar and copy its link.</p>
-			<p>Anyone with this link can see your calendar. Glas keeps it only in your account and on your mirror.</p>
+			<p>Anyone with this link can see your calendar. Lumina keeps it only in your account and on your mirror.</p>
 		</details>
 
 		<h2 class="section-title">Outlook</h2>
