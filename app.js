@@ -33,6 +33,44 @@ const landing = (() => {
 const api = new URLSearchParams(location.search).has("demo") ? demoBackend() : supabaseBackend();
 const root = document.getElementById("app");
 
+// The mirror's QR code opens the app at ?pair=ABC123. The code is kept until it's used, for as long
+// as the mirror shows it, so it lasts through signing up and confirming the email. It comes out of
+// the address at once, so Add to Home Screen doesn't save the app with it.
+const PAIR_KEY = "lumina.pairCode";
+const PAIR_CODE_MS = 30 * 60000; // how long a mirror shows a code
+
+function rememberCode (code) {
+	try {
+		if (code) localStorage.setItem(PAIR_KEY, JSON.stringify({ code, until: Date.now() + PAIR_CODE_MS }));
+		else localStorage.removeItem(PAIR_KEY);
+	} catch {
+		// No storage, as in some private windows: the code lasts as long as the page.
+	}
+}
+
+function rememberedCode () {
+	try {
+		const saved = JSON.parse(localStorage.getItem(PAIR_KEY) ?? "null");
+		if (saved?.until > Date.now() && (/^[A-Z0-9]{6}$/).test(saved.code)) return saved.code;
+		localStorage.removeItem(PAIR_KEY);
+	} catch {
+		// Nothing saved, or no storage.
+	}
+	return "";
+}
+
+const linkedCode = (() => {
+	const params = new URLSearchParams(location.search);
+	if (!params.has("pair")) return "";
+	const code = params.get("pair").toUpperCase().replace(/[^A-Z0-9]/g, "");
+	params.delete("pair");
+	const search = params.toString().replace(/=(?=&|$)/g, ""); // "?demo" stays "?demo"
+	history.replaceState(null, "", location.pathname + (search ? `?${search}` : "") + location.hash);
+	if (code.length !== 6) return "";
+	rememberCode(code);
+	return code;
+})();
+
 const NEWS = [["nyt", "NYT"], ["bbc", "BBC"], ["npr", "NPR"], ["none", "Off"]];
 const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -51,6 +89,7 @@ const state = {
 	password: "",
 	newPassword: "",
 	code: "",
+	linkedCode: "", // the code from the mirror's QR code, until it's used or set aside
 	mirrors: [],
 	mirrorId: null,
 	draft: null, // the settings form while it's being edited
@@ -74,6 +113,7 @@ const current = () => state.mirrors.find((mirror) => mirror.id === state.mirrorI
 const dirty = () => state.draft !== null && JSON.stringify(state.draft) !== state.saved;
 const editing = () => state.draft?.commutes[state.commuteIndex];
 const shortPlace = (label) => String(label ?? "").split(",")[0];
+const spacedCode = (code) => `${code.slice(0, 3)} ${code.slice(3)}`; // as the mirror shows it
 
 function ago (ms) {
 	const minutes = Math.round(ms / 60000);
@@ -213,6 +253,7 @@ function show (screen, scroll = 0) {
 
 async function boot () {
 	state.outlookError = landing.outlookError; // shown with the Outlook settings, after signing in if need be
+	state.linkedCode = linkedCode || rememberedCode();
 	try {
 		if (landing.error) {
 			state.error = landing.error;
@@ -233,6 +274,11 @@ async function loadMirrors (selectId) {
 	const [mirrors, outlook] = await Promise.all([api.mirrors(), api.outlook().catch(() => state.outlook)]);
 	state.mirrors = mirrors;
 	state.outlook = outlook;
+	// Opened from a mirror's QR code: connect that mirror first, once they've checked its code.
+	if (state.linkedCode) {
+		state.code = spacedCode(state.linkedCode);
+		return show("pair");
+	}
 	if (state.mirrors.length === 0) return show("pair");
 	const mirror = state.mirrors.find((candidate) => candidate.id === (selectId ?? state.mirrorId))
 		?? (state.mirrors.length === 1 ? state.mirrors[0] : null);
@@ -263,6 +309,11 @@ async function busy (work) {
 		state.busy = false;
 		render();
 	}
+}
+
+function setLinkedCodeAside () {
+	state.linkedCode = "";
+	rememberCode("");
 }
 
 function flash (message) {
@@ -358,6 +409,7 @@ const actions = {
 		await busy(async () => {
 			const { id } = await api.pair(state.code);
 			state.code = "";
+			setLinkedCodeAside();
 			await loadMirrors(id);
 		});
 	},
@@ -370,8 +422,11 @@ const actions = {
 
 	cancelPair () {
 		state.error = "";
+		state.code = "";
+		setLinkedCodeAside();
 		if (current()) show("settings");
-		else show("choose");
+		else if (state.mirrors.length === 1) openMirror(state.mirrors[0]);
+		else show(state.mirrors.length ? "choose" : "pair");
 	},
 
 	choose (element) {
@@ -538,6 +593,7 @@ const actions = {
 	async signOut () {
 		if (dirty() && !confirm("Sign out without saving your changes?")) return;
 		await api.signOut();
+		setLinkedCodeAside();
 		Object.assign(state, { mirrors: [], mirrorId: null, draft: null, saved: "", commuteIndex: null, search: null, outlook: null, outlookError: "", authMode: "signIn", error: "" });
 		show("auth");
 	}
@@ -548,12 +604,52 @@ const actions = {
 let searchTimer = null;
 let searchTicket = 0;
 
-// Cities for the weather, from Open-Meteo's free geocoder.
+// US states by their postal abbreviations, so "Austin, TX" finds Austin, Texas.
+const US_STATES = {
+	AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
+	DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+	IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+	MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+	NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York",
+	NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania",
+	RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
+	VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+};
+
+async function geocode (name) {
+	if (name.length < 2) return [];
+	const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=20&language=en&format=json`;
+	return (await (await fetch(url)).json()).results ?? [];
+}
+
+// Whether a place is in the state, province or country typed after its name.
+function placeIn (place, where) {
+	const text = where.toLowerCase();
+	const state = US_STATES[where.toUpperCase()];
+	return (state !== undefined && place.country_code === "US" && place.admin1 === state)
+		|| place.country_code?.toLowerCase() === text
+		|| [place.admin1, place.country].some((name) => name?.toLowerCase().startsWith(text));
+}
+
+// Cities for the weather, from Open-Meteo's free geocoder. It only knows places by name, so for
+// "Austin, TX" or "Austin Texas" this looks up Austin and keeps the ones in Texas.
 async function findCities (text) {
 	try {
-		const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=6&language=en&format=json`;
-		const data = await (await fetch(url)).json();
-		return (data.results ?? []).map((place) => ({
+		const [typed, ...rest] = text.split(",").map((part) => part.trim());
+		let name = typed;
+		let where = rest.filter(Boolean).join(" ");
+		let places = await geocode(name);
+		const space = name.lastIndexOf(" ");
+		if (places.length === 0 && !where && space > 0) {
+			where = name.slice(space + 1);
+			name = name.slice(0, space);
+			places = await geocode(name);
+		}
+		if (where) {
+			const there = places.filter((place) => placeIn(place, where));
+			if (there.length > 0) places = there;
+		}
+		return places.slice(0, 6).map((place) => ({
 			name: [place.name, place.admin1].filter(Boolean).join(", "),
 			detail: place.country ?? "",
 			lat: Math.round(place.latitude * 10000) / 10000,
@@ -571,34 +667,63 @@ async function findAddresses (text) {
 	return places.map((place) => ({ name: place.name, detail: place.address, placeId: place.placeId }));
 }
 
+// Suggestions as they type. The ones already showing stay until the next ones come.
 function searchPlaces (query) {
 	const search = state.search;
 	if (!search) return;
 	search.query = query;
 	clearTimeout(searchTimer);
+	const cities = search.target === "location";
 	const text = query.trim();
-	if (text.length < (search.target === "location" ? 2 : 3)) {
+	const ticket = ++searchTicket;
+	if (text.length < (cities ? 2 : 3)) {
 		search.results = [];
 		search.message = "";
 		return renderResults();
 	}
-	const ticket = ++searchTicket;
+	if (search.results.length === 0) {
+		search.message = "Searching…";
+		renderResults();
+	}
+	// Addresses wait a little longer between keys: each Google Maps search costs money.
 	searchTimer = setTimeout(async () => {
+		let results = [];
+		let message = "";
 		try {
-			search.results = search.target === "location" ? await findCities(text) : await findAddresses(text);
-			search.message = search.results.length ? "" : "Nothing matches that.";
+			results = cities ? await findCities(text) : await findAddresses(text);
+			// Two letters only find places with exactly that name, so keep typing.
+			if (results.length === 0 && (text.length >= 3 || !cities)) message = "Nothing matches that.";
 		} catch (error) {
-			search.results = [];
-			search.message = error.message;
+			message = error.message;
 		}
 		// Only show the answer to the latest search, still open.
-		if (ticket === searchTicket && state.search === search) renderResults();
-	}, 300);
+		if (ticket !== searchTicket || state.search !== search) return;
+		search.results = results;
+		search.message = message;
+		renderResults();
+	}, cities ? 150 : 300);
 }
 
 function renderResults () {
 	const list = root.querySelector("#results");
-	if (list) list.innerHTML = resultsHtml();
+	if (!list) return;
+	list.innerHTML = resultsHtml();
+	revealSuggestions();
+}
+
+// On a phone the keyboard covers the bottom half of the screen, and the suggestions under the
+// search box with it. Scroll them up into what's left, without scrolling the box out of the top.
+function revealSuggestions () {
+	const box = root.querySelector("[data-search]");
+	const list = root.querySelector("#results");
+	if (!box || !list || document.activeElement !== box) return;
+	const view = window.visualViewport;
+	const top = view?.offsetTop ?? 0;
+	const bottom = top + (view?.height ?? window.innerHeight);
+	const hidden = list.getBoundingClientRect().bottom + 12 - bottom;
+	const room = box.getBoundingClientRect().top - top - 12;
+	const by = Math.min(hidden, room);
+	if (by > 0) window.scrollBy({ top: by, behavior: "smooth" });
 }
 
 function resultsHtml () {
@@ -695,7 +820,9 @@ const screens = {
 		return `
 		<div class="intro">
 			<div class="wordmark">Lumina</div>
-			<p class="lead">${signUp ? "Create an account to set up your mirror." : "Sign in to set up and control your mirror."}</p>
+			<p class="lead">${state.linkedCode
+				? `${signUp ? "Create an account" : "Sign in"} to connect your mirror.`
+				: signUp ? "Create an account to set up your mirror." : "Sign in to set up and control your mirror."}</p>
 		</div>
 		<form data-submit="auth" novalidate>
 			<div class="group">
@@ -751,19 +878,24 @@ const screens = {
 			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : "Save password"}</button>
 		</form>`,
 
-	pair: () => `
+	pair: () => {
+		const linked = Boolean(state.linkedCode);
+		return `
 		<div class="intro">
-			<h1>Add your mirror</h1>
-			<p class="lead">Stand in front of your mirror. It shows a six-character code in its bottom-right corner.</p>
+			<h1>${linked ? "Connect your mirror" : "Add your mirror"}</h1>
+			<p class="lead">${linked
+				? "Check that your mirror shows this code, then connect it to your account."
+				: "Stand in front of your mirror. Enter the six-character code under its QR code."}</p>
 		</div>
 		<form data-submit="pair" novalidate>
 			<input class="code-input" data-code value="${escapeHtml(state.code)}" maxlength="7" autocomplete="one-time-code"
 				autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABC 123" aria-label="Pairing code">
 			${errorHtml()}
-			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "Pairing…" : "Pair mirror"}</button>
+			<button class="button" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "Connecting…" : linked ? "Connect mirror" : "Pair mirror"}</button>
 		</form>
-		${state.mirrors.length ? "<p class=\"switch-line\"><button class=\"link\" data-action=\"cancelPair\">Cancel</button></p>" : `
-		<p class="switch-line"><button class="link" data-action="signOut">Sign out</button></p>`}`,
+		${state.mirrors.length || linked ? "<p class=\"switch-line\"><button class=\"link\" data-action=\"cancelPair\">Cancel</button></p>" : `
+		<p class="switch-line"><button class="link" data-action="signOut">Sign out</button></p>`}`;
+	},
 
 	choose: () => `
 		<div class="intro"><h1>Your mirrors</h1></div>
@@ -964,6 +1096,8 @@ function onInput (event) {
 }
 
 root.addEventListener("input", onInput);
+// The keyboard coming up leaves less of the screen for suggestions.
+window.visualViewport?.addEventListener("resize", revealSuggestions);
 // iOS's date and time pickers sometimes report only a change, not each input.
 root.addEventListener("change", (event) => {
 	if (event.target.type === "time") onInput(event);
