@@ -75,7 +75,7 @@ const NEWS = [["nyt", "NYT"], ["bbc", "BBC"], ["npr", "NPR"], ["none", "Off"]];
 const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MANAGED = ["ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds"];
+const MANAGED = ["ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds", "earlyUpdates"];
 const MAX_COMMUTES = 3; // The mirror shows the first three.
 const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
@@ -184,7 +184,8 @@ function toDraft (mirror) {
 			arriveBy: commute.arriveBy ?? ""
 		})),
 		news: settings.news ?? "nyt",
-		sleepAfterSeconds: settings.sleepAfterSeconds ?? 30
+		sleepAfterSeconds: settings.sleepAfterSeconds ?? 30,
+		earlyUpdates: settings.earlyUpdates === true
 	};
 }
 
@@ -221,6 +222,7 @@ function fromDraft (draft, previous) {
 		news: draft.news,
 		sleepAfterSeconds: draft.sleepAfterSeconds
 	});
+	if (draft.earlyUpdates) settings.earlyUpdates = true;
 	return settings;
 }
 
@@ -985,6 +987,13 @@ const screens = {
 			<div class="row stacked"><span class="label">Sleep after</span>${segmented("sleepAfterSeconds", SLEEP, "Sleep after", true)}</div>
 		</div>
 		<p class="hint">How long the mirror waits after everyone has left before it goes dark.</p>
+
+		<h2 class="section-title">Software</h2>
+		<div class="group">
+			<div class="row"><span class="label">Get updates early</span>
+				<button class="switch" role="switch" aria-checked="${draft.earlyUpdates}" aria-label="Get updates early" data-action="toggle" data-field="earlyUpdates"></button></div>
+		</div>
+		<p class="hint">Your mirror updates itself overnight, or while nobody's around. Turn this on to get each update as soon as it's out, before most mirrors.</p>
 
 		<div class="footer">
 			<button class="link" data-action="addMirror">Add another mirror</button>

@@ -16,6 +16,7 @@
   --button-text: #000;
   --raised: none;
   --radius: 14px;
+  --brand: #0a74f0; /* Lumina blue, from the logo. Large text only: 4.8:1 on black, 3.9:1 on light gray. */
 
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -72,11 +73,12 @@ h1 {
   margin: 0 0 8px;
 }
 
+/* The Lumina logo: bold, in Lumina blue, with the logo's spacing. */
 .wordmark {
+  color: var(--brand);
   font-size: 40px;
-  font-weight: 300;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font-weight: 700;
+  line-height: 1.1;
   margin-bottom: 12px;
 }
 
