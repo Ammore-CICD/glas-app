@@ -1,5 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-	<rect width="512" height="512" rx="112" fill="#000"/>
-	<rect x="166" y="96" width="180" height="320" rx="90" fill="none" stroke="#e5e5ea" stroke-width="16"/>
-	<line x1="214" y1="236" x2="268" y2="182" stroke="#e5e5ea" stroke-width="12" stroke-linecap="round" opacity="0.55"/>
+	<rect width="512" height="512" rx="112" fill="#fff"/>
+	<!-- The Lumina mark: two frames, one inside the other. -->
+	<g transform="translate(256 256) scale(0.74) translate(-256 -256)" fill="none" stroke="#0a74f0" stroke-width="18">
+		<rect x="99" y="40" width="314" height="432" rx="24"/>
+		<rect x="137" y="78" width="238" height="356" rx="16"/>
+	</g>
 </svg>

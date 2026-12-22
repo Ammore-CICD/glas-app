@@ -1,10 +1,12 @@
 /*
- * Lumina: the phone app for a Lumina Mirror. Sign in, pair a mirror with the code it shows, then
- * change its settings and commutes. The mirror picks up a change within a few seconds.
+ * Lumina: the phone app for a Lumina Mirror. Sign in, pair a mirror with the code it shows, set it
+ * up one question at a time (guide.js), then change its settings and commutes whenever they like.
+ * The mirror picks up a change within a few seconds.
  *
  * Open it with ?demo to try it without an account. Nothing is saved in the demo.
  */
 import { demoBackend, supabaseBackend } from "./backend.js";
+import { createGuide } from "./guide.js";
 
 // What an email link brought the person here for, read before Supabase takes the link apart:
 // confirming their account, choosing a new password, or a link that no longer works.
@@ -98,7 +100,7 @@ const ONLINE_MS = 30000;
 const REFRESH_MS = 15000;
 
 const state = {
-	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, settings, commute
+	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, commute
 	authMode: "signIn", // signIn or signUp
 	emailSentFor: "signUp", // what the check-your-email screen is about: signUp or reset
 	email: "",
@@ -280,7 +282,7 @@ async function boot () {
 		if (!(await api.session())) return show("auth");
 		if (landing.type === "recovery") return show("newPassword");
 		if (landing.type === "signup") flash("Your email is confirmed. Welcome to Lumina.");
-		if (landing.outlookConnected) flash("Outlook is connected. Your mirror shows it within a few minutes.");
+		if (landing.outlookConnected && !guide.mirrorId()) flash("Outlook is connected. Your mirror shows it within a few minutes.");
 		await loadMirrors();
 	} catch (error) {
 		state.error = error.message;
@@ -300,7 +302,7 @@ async function loadMirrors (selectId) {
 		if (state.linkedCode) state.code = spacedCode(state.linkedCode);
 		return show("pair");
 	}
-	const mirror = state.mirrors.find((candidate) => candidate.id === (selectId ?? state.mirrorId))
+	const mirror = state.mirrors.find((candidate) => candidate.id === (selectId ?? state.mirrorId ?? guide.mirrorId()))
 		?? (state.mirrors.length === 1 ? state.mirrors[0] : null);
 	if (!mirror) return show("choose");
 	openMirror(mirror);
@@ -313,7 +315,18 @@ function openMirror (mirror) {
 	state.commuteIndex = null;
 	state.search = null;
 	state.error = "";
-	show("settings");
+	if (guide.mirrorId() === mirror.id) guide.resume();
+	else show("settings");
+}
+
+// Save the form to the cloud, which hands it to the mirror.
+async function saveDraft () {
+	const { draft } = state;
+	const sent = JSON.stringify(draft);
+	const mirror = current();
+	const updated = await api.save(mirror.id, draft.name.trim(), fromDraft(draft, mirror.settings ?? {}));
+	state.mirrors = state.mirrors.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+	state.saved = sent;
 }
 
 // Run an action that talks to the cloud, showing it's busy and any error it ends with.
@@ -344,6 +357,18 @@ function flash (message) {
 		state.notice = "";
 		root.querySelector(".toast")?.remove();
 	}, 4000);
+}
+
+function newCommute () {
+	return {
+		name: state.draft.commutes.length === 0 ? "Work" : "Commute",
+		label: "",
+		placeId: "",
+		days: [1, 2, 3, 4, 5],
+		from: "07:00",
+		until: "09:30",
+		arriveBy: ""
+	};
 }
 
 // After closing a commute that never got a destination, drop it: it was added and abandoned.
@@ -431,6 +456,7 @@ const actions = {
 		await busy(async () => {
 			const { id } = await api.pair(state.code);
 			saveCode({ code: state.code.toUpperCase().replace(/[^A-Z0-9]/g, ""), used: true });
+			guide.begin(id);
 			state.linkedCode = "";
 			state.code = "";
 			await loadMirrors(id);
@@ -490,7 +516,7 @@ const actions = {
 			const url = await api.connectOutlook();
 			if (url) return location.assign(url); // Microsoft brings them back here.
 			state.outlook = await api.outlook();
-			flash("Outlook is connected. Your mirror shows it within a few minutes.");
+			if (state.screen !== "guide") flash("Outlook is connected. Your mirror shows it within a few minutes.");
 		} catch (error) {
 			state.outlookError = error.message;
 		}
@@ -530,6 +556,7 @@ const actions = {
 		else Object.assign(editing(), { label, placeId: place.placeId });
 		state.search = null;
 		render();
+		changed();
 	},
 
 	removeHome () {
@@ -541,15 +568,7 @@ const actions = {
 	// ----- commutes -----
 
 	addCommute () {
-		state.draft.commutes.push({
-			name: state.draft.commutes.length === 0 ? "Work" : "Commute",
-			label: "",
-			placeId: "",
-			days: [1, 2, 3, 4, 5],
-			from: "07:00",
-			until: "09:30",
-			arriveBy: ""
-		});
+		state.draft.commutes.push(newCommute());
 		state.commuteIndex = state.draft.commutes.length - 1;
 		state.search = { target: "commute", query: "", results: [], message: "" };
 		state.error = "";
@@ -598,11 +617,9 @@ const actions = {
 			state.error = problem;
 			return render();
 		}
-		const mirror = current();
 		await busy(async () => {
-			const updated = await api.save(mirror.id, state.draft.name.trim(), fromDraft(state.draft, mirror.settings ?? {}));
-			state.mirrors = state.mirrors.map((candidate) => (candidate.id === updated.id ? updated : candidate));
-			state.draft = toDraft(updated);
+			await saveDraft();
+			state.draft = toDraft(current());
 			state.saved = JSON.stringify(state.draft);
 			flash("Saved. Your mirror updates in a few seconds.");
 		});
@@ -779,6 +796,9 @@ function segmented (field, options, label, numeric = false) {
 	</div>`;
 }
 
+// How long the mirror stays on after they leave: "30 seconds", "a minute" or "5 minutes".
+const sleepText = (seconds) => (seconds < 60 ? `${seconds} seconds` : seconds === 60 ? "a minute" : `${Math.round(seconds / 60)} minutes`);
+
 function errorHtml () {
 	return state.error ? `<p class="error" role="alert">${escapeHtml(state.error)}</p>` : "";
 }
@@ -839,6 +859,17 @@ function outlookHtml () {
 		<p class="hint">${account.needsReconnect
 			? "Microsoft signed Lumina out of Outlook. Connect again to keep it on your mirror."
 			: "New mail shows who it's from and the subject, never the message."}</p>`;
+}
+
+function calendarHelp () {
+	return `
+		<details class="hint">
+			<summary>Where do I find this link?</summary>
+			<p><b>Google Calendar</b>, on a computer: Settings, then your calendar, then "Secret address in iCal format".</p>
+			<p><b>Outlook.com</b>: Settings, Calendar, Shared calendars, then publish your calendar and copy the ICS link.</p>
+			<p><b>iCloud</b>: in the Calendar app, share the calendar as a public calendar and copy its link.</p>
+			<p>Anyone with this link can see your calendar. Lumina keeps it only in your account and on your mirror.</p>
+		</details>`;
 }
 
 function homeRow () {
@@ -992,13 +1023,7 @@ const screens = {
 			<label class="row stacked"><span class="label">Your calendar's private link</span>
 				<input type="url" data-field="calendarUrl" value="${escapeHtml(draft.calendarUrl)}" placeholder="https://… or webcal://…" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
 		</div>
-		<details class="hint">
-			<summary>Where do I find this link?</summary>
-			<p><b>Google Calendar</b>, on a computer: Settings, then your calendar, then "Secret address in iCal format".</p>
-			<p><b>Outlook.com</b>: Settings, Calendar, Shared calendars, then publish your calendar and copy the ICS link.</p>
-			<p><b>iCloud</b>: in the Calendar app, share the calendar as a public calendar and copy its link.</p>
-			<p>Anyone with this link can see your calendar. Lumina keeps it only in your account and on your mirror.</p>
-		</details>
+		${calendarHelp()}
 
 		<h2 class="section-title">Outlook</h2>
 		${outlookHtml()}
@@ -1096,19 +1121,27 @@ function focusKey () {
 
 function render () {
 	const focused = focusKey();
+	root.classList.toggle("guided", state.screen === "guide");
 	root.innerHTML = demoBanner() + screens[state.screen]()
 		+ (state.notice ? `<div class="toast" role="status">${escapeHtml(state.notice)}</div>` : "");
 	if (focused) root.querySelector(focused)?.focus();
 }
 
-// Typing doesn't redraw the screen; it only updates the save bar.
+// Typing doesn't redraw the screen; it only updates the save bar. The guide saves as they go.
 function changed () {
 	if (state.error) {
 		state.error = "";
 		root.querySelector(".savebar .error")?.remove();
 	}
 	root.querySelector(".savebar")?.classList.toggle("open", dirty());
+	if (state.screen === "guide") guide.changed();
 }
+
+const guide = createGuide({
+	state, actions, root, show, render, busy, dirty, validate, saveDraft, newCommute, leaveCommute,
+	escapeHtml, searchHtml, calendarHelp, shortPlace, hoursText, sleepText
+});
+screens.guide = guide.screen;
 
 // ---------- events ----------
 
