@@ -100,6 +100,11 @@ export function supabaseBackend () {
 			return (await invoke(client, "outlook", { action: "connect", returnTo: appUrl() + location.search })).url;
 		},
 
+		// Hand Microsoft's answer to the cloud, with this session, to finish connecting.
+		async finishOutlook ({ state, code }) {
+			await invoke(client, "outlook", { action: "finish", state, code });
+		},
+
 		async disconnectOutlook () {
 			check(await client.rpc("disconnect_outlook"));
 		},
@@ -185,6 +190,10 @@ export function demoBackend () {
 			await pause(600);
 			outlook = { email: "you@outlook.com", needsReconnect: false };
 			return null;
+		},
+
+		async finishOutlook () {
+			await pause();
 		},
 
 		async disconnectOutlook () {

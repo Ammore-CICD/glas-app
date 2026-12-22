@@ -27,7 +27,7 @@ const landing = (() => {
 	return {
 		type: params.get("type"),
 		error: message,
-		outlookConnected: outlook === "connected",
+		outlookFinish: outlook === "finish" ? { state: params.get("state"), code: params.get("code") } : null,
 		outlookError: outlook === "error" ? OUTLOOK_PROBLEMS[params.get("reason")] ?? OUTLOOK_PROBLEMS.microsoft : ""
 	};
 })();
@@ -284,7 +284,6 @@ async function boot () {
 		if (!(await api.session())) return show("auth");
 		if (landing.type === "recovery") return show("newPassword");
 		if (landing.type === "signup") flash("Your email is confirmed. Welcome to Lumina.");
-		if (landing.outlookConnected && !guide.mirrorId()) flash("Outlook is connected. Your mirror shows it within a few minutes.");
 		await loadMirrors();
 	} catch (error) {
 		state.error = error.message;
@@ -292,7 +291,22 @@ async function boot () {
 	}
 }
 
+// Back from signing in with Microsoft: finish connecting Outlook, now they're signed in here too.
+// The cloud only takes it from the account that started it.
+async function finishOutlook () {
+	const answer = landing.outlookFinish;
+	if (!answer) return;
+	landing.outlookFinish = null;
+	try {
+		await api.finishOutlook(answer);
+		if (!guide.mirrorId()) flash("Outlook is connected. Your mirror shows it within a few minutes.");
+	} catch (error) {
+		state.outlookError = error.message;
+	}
+}
+
 async function loadMirrors (selectId) {
+	await finishOutlook();
 	const [mirrors, outlook] = await Promise.all([api.mirrors(), api.outlook().catch(() => state.outlook)]);
 	state.mirrors = mirrors;
 	state.outlook = outlook;
