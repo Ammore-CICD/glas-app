@@ -199,7 +199,8 @@ function toDraft (mirror) {
 			days: commute.days ?? [1, 2, 3, 4, 5],
 			from: commute.from ?? "07:00",
 			until: commute.until ?? "09:30",
-			arriveBy: commute.arriveBy ?? ""
+			arriveBy: commute.arriveBy ?? "",
+			firstMeeting: commute.firstMeeting === true
 		})),
 		news: settings.news ?? "nyt",
 		sleepAfterSeconds: settings.sleepAfterSeconds ?? 30,
@@ -229,6 +230,7 @@ function fromDraft (draft, previous) {
 			until: commute.until
 		};
 		if (commute.arriveBy) saved.arriveBy = commute.arriveBy;
+		if (commute.firstMeeting) saved.firstMeeting = true;
 		return saved;
 	});
 	Object.assign(settings, {
@@ -367,7 +369,8 @@ function newCommute () {
 		days: [1, 2, 3, 4, 5],
 		from: "07:00",
 		until: "09:30",
-		arriveBy: ""
+		arriveBy: "",
+		firstMeeting: state.draft.commutes.length === 0 // The first one is the way to work.
 	};
 }
 
@@ -601,6 +604,12 @@ const actions = {
 		const day = Number(element.dataset.day);
 		const commute = editing();
 		commute.days = commute.days.includes(day) ? commute.days.filter((d) => d !== day) : [...commute.days, day];
+		render();
+	},
+
+	toggleFirstMeeting () {
+		const commute = editing();
+		commute.firstMeeting = !commute.firstMeeting;
 		render();
 	},
 
@@ -872,6 +881,17 @@ function calendarHelp () {
 		</details>`;
 }
 
+// What a commute's arrival settings do, or what following the first meeting still needs.
+function arrivalHint (commute) {
+	if (!commute.firstMeeting) return "Optional. The mirror then tells you when to leave.";
+	if (!state.outlook) return "To follow your meetings, connect Outlook in the mirror's settings.";
+	if (state.outlook.needsReconnect) return "To follow your meetings, reconnect Outlook in the mirror's settings.";
+	if (!state.draft.outlookAgenda) return "To follow your meetings, turn on Today's agenda under Outlook in the mirror's settings.";
+	return commute.arriveBy
+		? "The mirror tells you when to leave for your first meeting or for this time, whichever is sooner."
+		: "The mirror tells you when to leave for your first meeting. Add a time for days without one.";
+}
+
 function homeRow () {
 	const open = state.search?.target === "home";
 	const home = state.draft.home;
@@ -1096,9 +1116,11 @@ const screens = {
 
 		<h2 class="section-title">Arrival</h2>
 		<div class="group">
+			<div class="row"><span class="label">First Outlook meeting</span>
+				<button class="switch" role="switch" aria-checked="${commute.firstMeeting}" aria-label="First Outlook meeting" data-action="toggleFirstMeeting"></button></div>
 			<label class="row"><span class="label">Arrive by</span><input type="time" data-commute-field="arriveBy" value="${escapeHtml(commute.arriveBy)}" aria-label="Arrive by (optional)"></label>
 		</div>
-		<p class="hint">Optional. The mirror then tells you when to leave.${commute.arriveBy ? " <button class=\"link\" data-action=\"clearArrive\">Clear</button>" : ""}</p>
+		<p class="hint">${arrivalHint(commute)}${commute.arriveBy ? " <button class=\"link\" data-action=\"clearArrive\">Clear</button>" : ""}</p>
 
 		<div class="footer">
 			<button class="link danger" data-action="deleteCommute">Delete this commute</button>
