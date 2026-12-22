@@ -36,27 +36,43 @@ const root = document.getElementById("app");
 // The mirror's QR code opens the app at ?pair=ABC123. The code is kept until it's used, for as long
 // as the mirror shows it, so it lasts through signing up and confirming the email. It comes out of
 // the address at once, so Add to Home Screen doesn't save the app with it.
+// The phone can still open that address again later, from its history or an old tab. So the last
+// code stays noted once it's used or too old, to tell an old link from a mirror waiting to be set up.
 const PAIR_KEY = "lumina.pairCode";
 const PAIR_CODE_MS = 30 * 60000; // how long a mirror shows a code
 
-function rememberCode (code) {
+function savedCode () {
 	try {
-		if (code) localStorage.setItem(PAIR_KEY, JSON.stringify({ code, until: Date.now() + PAIR_CODE_MS }));
-		else localStorage.removeItem(PAIR_KEY);
+		const saved = JSON.parse(localStorage.getItem(PAIR_KEY) ?? "null");
+		return (/^[A-Z0-9]{6}$/).test(saved?.code) ? saved : null;
+	} catch {
+		return null; // Nothing saved, or no storage.
+	}
+}
+
+function saveCode (saved) {
+	try {
+		localStorage.setItem(PAIR_KEY, JSON.stringify(saved));
 	} catch {
 		// No storage, as in some private windows: the code lasts as long as the page.
 	}
 }
 
+function rememberCode (code) {
+	// Opening the same link again doesn't make its code last longer, or bring back a used one.
+	const saved = savedCode();
+	if (saved?.code === code) saveCode({ ...saved, aside: false });
+	else saveCode({ code, until: Date.now() + PAIR_CODE_MS });
+}
+
+function codeIsSpent (code) {
+	const saved = savedCode();
+	return saved?.code === code && (saved.used === true || !(saved.until > Date.now()));
+}
+
 function rememberedCode () {
-	try {
-		const saved = JSON.parse(localStorage.getItem(PAIR_KEY) ?? "null");
-		if (saved?.until > Date.now() && (/^[A-Z0-9]{6}$/).test(saved.code)) return saved.code;
-		localStorage.removeItem(PAIR_KEY);
-	} catch {
-		// Nothing saved, or no storage.
-	}
-	return "";
+	const saved = savedCode();
+	return saved && !saved.aside && !codeIsSpent(saved.code) ? saved.code : "";
 }
 
 const linkedCode = (() => {
@@ -255,7 +271,7 @@ function show (screen, scroll = 0) {
 
 async function boot () {
 	state.outlookError = landing.outlookError; // shown with the Outlook settings, after signing in if need be
-	state.linkedCode = linkedCode || rememberedCode();
+	state.linkedCode = rememberedCode() || (codeIsSpent(linkedCode) ? "" : linkedCode);
 	try {
 		if (landing.error) {
 			state.error = landing.error;
@@ -276,12 +292,14 @@ async function loadMirrors (selectId) {
 	const [mirrors, outlook] = await Promise.all([api.mirrors(), api.outlook().catch(() => state.outlook)]);
 	state.mirrors = mirrors;
 	state.outlook = outlook;
-	// Opened from a mirror's QR code: connect that mirror first, once they've checked its code.
-	if (state.linkedCode) {
-		state.code = spacedCode(state.linkedCode);
+	// The code may have been used since this page opened, in another tab, or have run out.
+	if (codeIsSpent(state.linkedCode)) state.linkedCode = "";
+	// Nothing set up yet: connect a mirror, with the code from its QR code if they came from there.
+	// Once they have a mirror they go to its settings, which offer to connect the scanned one.
+	if (state.mirrors.length === 0) {
+		if (state.linkedCode) state.code = spacedCode(state.linkedCode);
 		return show("pair");
 	}
-	if (state.mirrors.length === 0) return show("pair");
 	const mirror = state.mirrors.find((candidate) => candidate.id === (selectId ?? state.mirrorId))
 		?? (state.mirrors.length === 1 ? state.mirrors[0] : null);
 	if (!mirror) return show("choose");
@@ -313,9 +331,11 @@ async function busy (work) {
 	}
 }
 
+// Not now. Scanning the same code again brings it back, for as long as the mirror shows it.
 function setLinkedCodeAside () {
+	const saved = savedCode();
+	if (saved) saveCode({ ...saved, aside: true });
 	state.linkedCode = "";
-	rememberCode("");
 }
 
 function flash (message) {
@@ -410,16 +430,22 @@ const actions = {
 		}
 		await busy(async () => {
 			const { id } = await api.pair(state.code);
+			saveCode({ code: state.code.toUpperCase().replace(/[^A-Z0-9]/g, ""), used: true });
+			state.linkedCode = "";
 			state.code = "";
-			setLinkedCodeAside();
 			await loadMirrors(id);
 		});
 	},
 
 	addMirror () {
 		state.error = "";
-		state.code = "";
+		state.code = state.linkedCode ? spacedCode(state.linkedCode) : "";
 		show("pair");
+	},
+
+	skipLinkedCode () {
+		setLinkedCodeAside();
+		render();
 	},
 
 	cancelPair () {
@@ -761,6 +787,16 @@ function demoBanner () {
 	return api.demo ? "<div class=\"demo\">Demo · nothing is saved</div>" : "";
 }
 
+// For someone who already has a mirror and scanned another one's QR code.
+function linkedCodeHtml () {
+	if (!state.linkedCode) return "";
+	return `
+		<div class="group linked">
+			<button class="row link-row" data-action="addMirror">Connect the mirror showing ${escapeHtml(spacedCode(state.linkedCode))}</button>
+			<button class="row link-row" data-action="skipLinkedCode">Not now</button>
+		</div>`;
+}
+
 function statusHtml () {
 	const { online, text } = status(current());
 	return `<div class="status" id="status"><span class="dot ${online ? "on" : ""}"></span>${escapeHtml(text)}</div>`;
@@ -901,6 +937,7 @@ const screens = {
 
 	choose: () => `
 		<div class="intro"><h1>Your mirrors</h1></div>
+		${linkedCodeHtml()}
 		<div class="group">${state.mirrors.map((mirror) => {
 			const { online, text } = status(mirror);
 			return `<button class="row place" data-action="choose" data-id="${escapeHtml(mirror.id)}">
@@ -921,6 +958,7 @@ const screens = {
 			<input class="title-input" data-field="name" value="${escapeHtml(draft.name)}" maxlength="60" aria-label="Mirror name">
 			${statusHtml()}
 		</header>
+		${linkedCodeHtml()}
 
 		<h2 class="section-title">Greeting</h2>
 		<div class="group">

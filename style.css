@@ -214,6 +214,10 @@ h1 {
   white-space: nowrap;
 }
 
+.group.linked {
+  margin-top: 16px;
+}
+
 .link-row {
   cursor: pointer;
   color: var(--text);
