@@ -1,0 +1,258 @@
+/* Made by cloud/build-previews.js from modules/weathermotion/icons.css. Change it there, then run that again. */
+/*
+ * Styles inside each icon's shadow root. The icon's span keeps its Weather Icons classes, so the
+ * font would still draw its glyph in front of the SVG: hide it.
+ *
+ * The motion is slow and small on purpose: it should catch the eye only when you look at it.
+ * Only transform and opacity animate, which keeps the Pi's work down.
+ */
+:host::before {
+  content: none !important;
+}
+
+svg {
+  display: block;
+  width: var(--weathermotion-size, 1.5em);
+  height: var(--weathermotion-size, 1.5em);
+  margin: var(--weathermotion-margin, 0);
+  overflow: visible;
+}
+
+/* Outlines, filled with the background so what's behind them doesn't show through. */
+.o {
+  fill: var(--color-background, #000);
+  stroke: currentcolor;
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+}
+
+/* A rim in the background colour around a shape, so it stands clear of what's behind it. */
+.gap {
+  fill: var(--color-background, #000);
+  stroke: var(--color-background, #000);
+  stroke-width: 9.2;
+}
+
+.f {
+  fill: currentcolor;
+}
+
+.s {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.back {
+  opacity: 0.55;
+}
+
+/* Paused while the mirror sleeps (see weathermotion.css). */
+svg * {
+  animation-play-state: var(--weathermotion-play, running) !important;
+}
+
+.spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin 30s linear infinite;
+}
+
+.drift {
+  animation: drift 7s ease-in-out infinite alternate;
+}
+
+.drift-back {
+  animation: drift 9s ease-in-out -4s infinite alternate-reverse;
+}
+
+.rock {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rock 9s ease-in-out infinite alternate;
+}
+
+.twinkle {
+  animation: twinkle 4s ease-in-out infinite;
+}
+
+.twinkle.late {
+  animation-delay: -2s;
+}
+
+.drop {
+  animation: fall 1.1s linear infinite;
+}
+
+.drizzle .drop {
+  animation-duration: 1.8s;
+}
+
+.flake {
+  animation: flake 3.2s linear infinite;
+}
+
+.flash,
+.lit {
+  animation: flash 6s linear infinite;
+}
+
+.lit {
+  opacity: 0;
+  animation-name: lit;
+}
+
+.slide {
+  animation: slide 5s ease-in-out infinite alternate;
+}
+
+.slide.rev {
+  animation-direction: alternate-reverse;
+}
+
+.slide.late {
+  animation-delay: -2.5s;
+}
+
+.gust {
+  animation: gust 3s ease-in-out infinite alternate;
+}
+
+.gust.late {
+  animation-delay: -1s;
+}
+
+.gust.rev {
+  animation-delay: -2s;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translateX(-2px);
+  }
+
+  to {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes rock {
+  from {
+    transform: rotate(-7deg);
+  }
+
+  to {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fall {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+
+  15%,
+  70% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-3px, 12px);
+  }
+}
+
+@keyframes flake {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+
+  15%,
+  75% {
+    opacity: 1;
+  }
+
+  50% {
+    transform: translate(2px, 7px);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-1px, 14px);
+  }
+}
+
+/* A double flash every few seconds: the cloud lights up twice, the bolt blinking in between. */
+@keyframes flash {
+  0%,
+  81.5%,
+  85%,
+  100% {
+    opacity: 1;
+  }
+
+  83% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes lit {
+  0%,
+  80%,
+  83%,
+  89%,
+  100% {
+    opacity: 0;
+  }
+
+  81.5% {
+    opacity: 0.3;
+  }
+
+  85% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-3px);
+  }
+
+  to {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes gust {
+  from {
+    opacity: 0.5;
+    transform: translateX(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(4px);
+  }
+}

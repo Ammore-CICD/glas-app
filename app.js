@@ -7,6 +7,7 @@
  */
 import { demoBackend, supabaseBackend } from "./backend.js";
 import { createGuide } from "./guide.js";
+import { createStyles, readStyle, styleToSave } from "./styles.js";
 
 // What an email link brought the person here for, read before Supabase takes the link apart:
 // confirming their account, choosing a new password, or a link that no longer works.
@@ -93,14 +94,14 @@ const NEWS = [["nyt", "NYT"], ["bbc", "BBC"], ["npr", "NPR"], ["none", "Off"]];
 const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MANAGED = ["ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds", "earlyUpdates"];
+const MANAGED = ["style", "ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds", "earlyUpdates"];
 const MAX_COMMUTES = 3; // The mirror shows the first three.
 const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
 const REFRESH_MS = 15000;
 
 const state = {
-	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, commute
+	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, commute, style
 	authMode: "signIn", // signIn or signUp
 	emailSentFor: "signUp", // what the check-your-email screen is about: signUp or reset
 	email: "",
@@ -113,7 +114,7 @@ const state = {
 	draft: null, // the settings form while it's being edited
 	saved: "", // the draft as last saved, to tell whether anything changed
 	commuteIndex: null, // the commute being edited
-	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute
+	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute or the style
 	search: null, // an open place search: { target: location, home or commute, query, results, message }
 	outlook: null, // the connected Outlook account: { email, needsReconnect }
 	outlookError: "",
@@ -181,6 +182,7 @@ function toDraft (mirror) {
 	const [month, day] = (settings.birthday ?? "").split("-");
 	return {
 		name: mirror.name ?? "Mirror",
+		style: readStyle(settings.style),
 		ownerName: settings.ownerName ?? "",
 		birthdayMonth: Number(month) || 0,
 		birthdayDay: Number(day) || 0,
@@ -213,6 +215,8 @@ function fromDraft (draft, previous) {
 	const settings = { ...previous };
 	for (const key of MANAGED) delete settings[key];
 
+	const style = styleToSave(draft.style);
+	if (style) settings.style = style;
 	const ownerName = draft.ownerName.trim();
 	if (ownerName) settings.ownerName = ownerName;
 	if (draft.birthdayMonth && draft.birthdayDay) settings.birthday = `${pad(draft.birthdayMonth)}-${pad(draft.birthdayDay)}`;
@@ -1025,6 +1029,8 @@ const screens = {
 		</header>
 		${linkedCodeHtml()}
 
+		${styles.section()}
+
 		<h2 class="section-title">Greeting</h2>
 		<div class="group">
 			<label class="row"><span class="label">Your name</span>
@@ -1161,6 +1167,7 @@ function render () {
 	root.innerHTML = demoBanner() + screens[state.screen]()
 		+ (state.notice ? `<div class="toast" role="status">${escapeHtml(state.notice)}</div>` : "");
 	if (focused) root.querySelector(focused)?.focus();
+	styles.mount();
 }
 
 // Typing doesn't redraw the screen; it only updates the save bar. The guide saves as they go.
@@ -1178,6 +1185,8 @@ const guide = createGuide({
 	escapeHtml, searchHtml, calendarHelp, shortPlace, hoursText, sleepText
 });
 screens.guide = guide.screen;
+const styles = createStyles({ state, actions, root, show, render, changed, saveBar, escapeHtml });
+screens.style = styles.screen;
 
 // ---------- events ----------
 

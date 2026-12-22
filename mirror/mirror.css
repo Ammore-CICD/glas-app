@@ -1,0 +1,1588 @@
+/* Made by cloud/build-previews.js from the modules named below. Change it there, then run that again. */
+
+/* css/main.css */
+:root {
+  --color-text: #999;
+  --color-text-dimmed: #666;
+  --color-text-bright: #fff;
+  --color-background: #000;
+  --font-primary: "Roboto Condensed";
+  --font-secondary: "Roboto";
+  --font-size: 20px;
+  --font-size-xsmall: 15px;
+  --font-size-small: 20px;
+  --font-size-medium: 30px;
+  --font-size-large: 65px;
+  --font-size-xlarge: 75px;
+  --gap-body-top: 60px;
+  --gap-body-right: 60px;
+  --gap-body-bottom: 60px;
+  --gap-body-left: 60px;
+  --gap-modules: 30px;
+}
+
+html {
+  cursor: none;
+  overflow: hidden;
+  background: var(--color-background);
+  user-select: none;
+  font-size: var(--font-size);
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  margin: var(--gap-body-top) var(--gap-body-right) var(--gap-body-bottom) var(--gap-body-left);
+  position: absolute;
+  height: calc(100% - var(--gap-body-top) - var(--gap-body-bottom));
+  width: calc(100% - var(--gap-body-right) - var(--gap-body-left));
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-primary), sans-serif;
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/**
+ * Default styles.
+ */
+
+.dimmed {
+  color: var(--color-text-dimmed);
+}
+
+.normal {
+  color: var(--color-text);
+}
+
+.bright {
+  color: var(--color-text-bright);
+}
+
+.xsmall {
+  font-size: var(--font-size-xsmall);
+  line-height: 1.275;
+}
+
+.small {
+  font-size: var(--font-size-small);
+  line-height: 1.25;
+}
+
+.medium {
+  font-size: var(--font-size-medium);
+  line-height: 1.225;
+}
+
+.large {
+  font-size: var(--font-size-large);
+  line-height: 1;
+}
+
+.xlarge {
+  font-size: var(--font-size-xlarge);
+  line-height: 1;
+  letter-spacing: -3px;
+}
+
+.thin {
+  font-family: var(--font-secondary), sans-serif;
+  font-weight: 100;
+}
+
+.light {
+  font-family: var(--font-primary), sans-serif;
+  font-weight: 300;
+}
+
+.regular {
+  font-family: var(--font-primary), sans-serif;
+  font-weight: 400;
+}
+
+.bold {
+  font-family: var(--font-primary), sans-serif;
+  font-weight: 700;
+}
+
+.align-right {
+  text-align: right;
+}
+
+.align-left {
+  text-align: left;
+}
+
+header {
+  text-transform: uppercase;
+  font-size: var(--font-size-xsmall);
+  font-family: var(--font-primary), Arial, Helvetica, sans-serif;
+  font-weight: 400;
+  border-bottom: 1px solid var(--color-text-dimmed);
+  line-height: 15px;
+  padding-bottom: 5px;
+  margin-bottom: 10px;
+  color: var(--color-text);
+}
+
+sup {
+  font-size: 50%;
+  line-height: 50%;
+}
+
+/**
+ * Module styles.
+ */
+
+.module {
+  margin-bottom: var(--gap-modules);
+}
+
+.module.hidden {
+  pointer-events: none;
+}
+
+.module:not(.hidden) {
+  pointer-events: auto;
+}
+
+.region.bottom .module {
+  margin-top: var(--gap-modules);
+  margin-bottom: 0;
+}
+
+.no-wrap {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pre-line {
+  white-space: pre-line;
+}
+
+/**
+ * Region Definitions.
+ */
+
+.region {
+  position: absolute;
+}
+
+.region.fullscreen {
+  position: absolute;
+  inset: calc(-1 * var(--gap-body-top)) calc(-1 * var(--gap-body-right)) calc(-1 * var(--gap-body-bottom)) calc(-1 * var(--gap-body-left));
+  pointer-events: none;
+}
+
+.region.right {
+  right: 0;
+  text-align: right;
+}
+
+.region.top {
+  top: 0;
+}
+
+.region.top.center,
+.region.bottom.center {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.region.top.right,
+.region.top.left,
+.region.top.center {
+  top: 100%;
+}
+
+.region.bottom {
+  bottom: 0;
+}
+
+.region.bottom.right,
+.region.bottom.center,
+.region.bottom.left {
+  bottom: 100%;
+}
+
+.region.bar {
+  width: 100%;
+  text-align: center;
+}
+
+.region.third,
+.region.middle.center {
+  width: 100%;
+  text-align: center;
+  transform: translateY(-50%);
+}
+
+.region.upper.third {
+  top: 33%;
+}
+
+.region.middle.center {
+  top: 50%;
+}
+
+.region.lower.third {
+  top: 66%;
+}
+
+.region.left {
+  text-align: left;
+}
+
+.region table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+}
+
+/**
+ * Container Definitions.
+ */
+
+.region .container {
+  display: flex;
+  flex-direction: column;
+}
+
+.region .container.hidden {
+  display: none;
+}
+
+.region.left .flex {
+  justify-content: flex-start;
+}
+
+.region.center .flex {
+  justify-content: center;
+}
+
+.region.right .flex {
+  justify-content: flex-end;
+}
+
+/* modules/default/calendar/calendar.css */
+.calendar .symbol {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.calendar .title {
+  padding: 0 10px;
+}
+
+.calendar .time {
+  padding-left: 20px;
+  text-align: right;
+}
+
+/* modules/default/clock/clock_styles.css */
+.clock-grid {
+  display: inline-flex;
+  gap: 15px;
+}
+
+.clock-grid-left {
+  flex-direction: row;
+}
+
+.clock-grid-right {
+  flex-direction: row-reverse;
+}
+
+.clock-grid-top {
+  flex-direction: column;
+}
+
+.clock-grid-bottom {
+  flex-direction: column-reverse;
+}
+
+.clock-circle {
+  place-self: center;
+  position: relative;
+  border-radius: 50%;
+  background-size: 100%;
+}
+
+.clock-face {
+  width: 100%;
+  height: 100%;
+}
+
+.clock-face::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: var(--color-text-bright);
+  border-radius: 3px;
+  content: "";
+  display: block;
+}
+
+.clock-hour {
+  width: 0;
+  height: 0;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -2px 0 -2px -25%; /* numbers must match negative length & thickness */
+  padding: 2px 0 2px 25%; /* indicator length & thickness */
+  background: var(--color-text-bright);
+  transform-origin: 100% 50%;
+  border-radius: 3px 0 0 3px;
+}
+
+.clock-minute {
+  width: 0;
+  height: 0;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -35% -2px 0; /* numbers must match negative length & thickness */
+  padding: 35% 2px 0; /* indicator length & thickness */
+  background: var(--color-text-bright);
+  transform-origin: 50% 100%;
+  border-radius: 3px 0 0 3px;
+}
+
+.clock-second {
+  width: 0;
+  height: 0;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -38% -1px 0 0; /* numbers must match negative length & thickness */
+  padding: 38% 1px 0 0; /* indicator length & thickness */
+
+  /* background: #888888 !important; */
+
+  /* use this instead of secondsColor */
+
+  /* have to use !important, because the code explicitly sets the color currently */
+  transform-origin: 50% 100%;
+}
+
+.module.clock .digital {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.module.clock .sun,
+.module.clock .moon {
+  display: flex;
+  white-space: nowrap;
+  gap: 10px;
+}
+
+.module.clock .sun > *,
+.module.clock .moon > * {
+  flex: 1;
+}
+
+.module.clock .clock-hour-digital {
+  color: var(--color-text-bright);
+}
+
+.module.clock .clock-minute-digital {
+  color: var(--color-text-bright);
+}
+
+.module.clock .clock-second-digital {
+  color: var(--color-text-dimmed);
+}
+
+/* modules/default/newsfeed/newsfeed.css */
+iframe.newsfeed-fullarticle {
+  width: 100vw;
+
+  /* very large height value to allow scrolling */
+  height: 3000px;
+  top: 0;
+  left: 0;
+  border: none;
+  z-index: 1;
+}
+
+.region.bottom.bar.newsfeed-fullarticle {
+  bottom: inherit;
+  top: -90px;
+}
+
+.newsfeed-list {
+  list-style: none;
+}
+
+.newsfeed-list li {
+  text-align: justify;
+  margin-bottom: 0.5em;
+}
+
+/* modules/default/weather/weather.css */
+.weather .weathericon,
+.weather .fa-home {
+  font-size: 75%;
+}
+
+.weather .humidity-icon {
+  padding-right: 4px;
+}
+
+.weather .humidity-padding {
+  padding-bottom: 6px;
+}
+
+.weather .day {
+  padding-left: 0;
+  padding-right: 25px;
+}
+
+.weather .weather-icon {
+  padding-right: 30px;
+  text-align: center;
+}
+
+.weather .min-temp {
+  padding-left: 20px;
+  padding-right: 0;
+}
+
+.weather .precipitation-amount,
+.weather .precipitation-prob,
+.weather .humidity-hourly,
+.weather .uv-index {
+  padding-left: 20px;
+  padding-right: 0;
+}
+
+.weather tr.colored .min-temp {
+  color: #bcddff;
+}
+
+.weather tr.colored .max-temp {
+  color: #ff8e99;
+}
+
+.weather .type-temp {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+/* modules/cloud/commute/commute.css */
+.commute-row + .commute-row {
+  margin-top: 0.7em;
+}
+
+.commute-main {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.5em;
+  font-size: var(--font-size-medium);
+  line-height: 1.2;
+}
+
+.commute-detail,
+.commute-leave {
+  line-height: 1.4;
+}
+
+/* modules/cloud/outlook/outlook.css */
+.outlook {
+  max-width: 340px;
+  text-align: left;
+}
+
+/* Today: the time in a narrow column, the subject beside it. */
+.outlook-event {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.outlook-time {
+  flex: none;
+  width: 64px;
+  text-align: right;
+}
+
+.outlook-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Mail: who from and when, then the subject. */
+.outlook-message {
+  margin-bottom: 10px;
+}
+
+.outlook-message-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.outlook-from,
+.outlook-mail-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outlook-age {
+  flex: none;
+}
+
+.outlook-mail-subject {
+  line-height: 1.3;
+}
+
+/* modules/weathermotion/weathermotion.css */
+/* Sizes and pausing for the animated icons. Their drawing and motion are in icons.css. */
+
+/* Current weather: centred on the temperature, as the font's icon is, and no taller than it. */
+.weather .type-temp .weathericon {
+  --weathermotion-margin: -0.1em 0;
+
+  align-self: center;
+}
+
+/* Forecast rows: a little larger than the font's icon, without making the rows taller. */
+.weather table .weathericon {
+  --weathermotion-size: 1.9em;
+  --weathermotion-margin: -0.45em auto;
+}
+
+/* Hold still while the mirror sleeps (its screen is off), when asked to, or when the system asks for less motion. */
+body.presence-asleep .weather,
+body.weathermotion-still-forecast .weather table {
+  --weathermotion-play: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weather {
+    --weathermotion-play: paused;
+  }
+}
+
+/* modules/widgets/widgets.css */
+/*
+ * The look of the widget designs. Everything here is inside .widget, so the original designs
+ * aren't touched. Sizes are in rem, which is 20px on the mirror.
+ *
+ * White at full strength for what matters and a little less for the rest. Never much less: the
+ * glass takes some of it, and dim gray disappears in a lit bathroom.
+ */
+.widget {
+  --widget-soft: rgb(255 255 255 / 72%);
+  --widget-line: rgb(255 255 255 / 26%);
+  --widget-track: rgb(255 255 255 / 30%);
+  --widget-card: #141414;
+  --widget-attention: #ff9f0a;
+
+  /* A third of the mirror's width, so the middle third stays clear. */
+  width: 320px;
+  color: #fff;
+  font-family: "Mirror Sans", Roboto, sans-serif;
+  font-size: 19px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.region.right .widget {
+  margin-left: auto;
+}
+
+/* A widget with nothing to show takes no room. */
+.module:has(> .module-content > .widget-empty) {
+  margin: 0;
+}
+
+/* Text */
+.widget .w-soft,
+.widget .w-detail,
+.widget .w-label {
+  color: var(--widget-soft);
+}
+
+.widget .w-detail {
+  font-size: 16px;
+}
+
+.widget .w-label {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.widget .w-heading {
+  font-size: 21px;
+  font-weight: 500;
+}
+
+.widget .w-title {
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.widget .w-large {
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+
+.widget .w-strong-text {
+  font-weight: 600;
+}
+
+.widget .w-end,
+.widget .w-right {
+  text-align: right;
+}
+
+.widget .w-attention .w-call,
+.widget .w-attention.w-attention > .w-glyph,
+.widget .w-attention > .w-tile {
+  color: var(--widget-attention);
+}
+
+/* Rows and boxes */
+.widget .w-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.widget .w-row.w-tight {
+  gap: 7px;
+}
+
+.widget .w-between {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.widget .w-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.widget .w-card {
+  /* The moving weather icons fill their outlines with this, to hide what's behind them. */
+  --color-background: var(--widget-card);
+
+  box-sizing: border-box;
+  padding: 17px 19px;
+  border: 1px solid var(--widget-line);
+  border-radius: 25px;
+  background: var(--widget-card);
+}
+
+.widget .w-glyph {
+  flex: none;
+  display: block;
+  width: 27px;
+  height: 27px;
+  fill: currentcolor;
+}
+
+.widget .w-glyph .line {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* The app icon on a notification. */
+.widget .w-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: #fff;
+  color: #000;
+}
+
+.widget .w-attention > .w-tile {
+  background: var(--widget-attention);
+  color: #000;
+}
+
+.widget .weathericon.wi {
+  --weathermotion-size: 34px;
+  --weathermotion-margin: 0;
+
+  flex: none;
+  color: #fff;
+  font-size: 23px;
+  line-height: 1;
+}
+
+/* Clock */
+.widget .w-clock-time {
+  margin-left: -0.03em;
+  font-size: 112px;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.widget.w-clock-standby {
+  display: block;
+}
+
+.w-clock-standby > div {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.w-clock-standby .w-standby-digits {
+  font-size: 144px;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  line-height: 0.84;
+}
+
+.w-clock-standby .w-standby-digits > div {
+  padding-block: 0.02em;
+}
+
+.w-clock-standby .w-standby-date {
+  font-size: 25px;
+  font-weight: 500;
+}
+
+.w-clock-standby .w-standby-day {
+  font-size: 52px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.widget .w-analog {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.w-analog-face {
+  flex: none;
+  width: 172px;
+  height: 172px;
+  fill: none;
+  stroke: #fff;
+  stroke-linecap: round;
+}
+
+.w-analog-face .minor {
+  stroke-width: 0.8;
+  opacity: 0.55;
+}
+
+.w-analog-face .major {
+  stroke-width: 1.6;
+}
+
+.w-analog-face text {
+  fill: #fff;
+  stroke: none;
+  font-size: 10px;
+  font-weight: 500;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.w-analog-face .stem {
+  stroke-width: 1.6;
+}
+
+.w-analog-face .hand {
+  stroke-width: 4.2;
+}
+
+.w-analog-face .pin {
+  fill: #fff;
+  stroke: none;
+}
+
+.w-analog-side .w-analog-day {
+  font-size: 52px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.w-analog-side .w-title {
+  margin-top: 11px;
+}
+
+/* Greeting */
+.w-greeting-large .w-greeting-hello {
+  font-size: 36px;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+
+/* Events: Apple Calendar's rounded bar beside each one. */
+.widget .w-event {
+  display: flex;
+  gap: 11px;
+}
+
+.widget .w-event::before {
+  content: "";
+  flex: none;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--widget-track);
+}
+
+.widget .w-event.w-strong::before {
+  background: #fff;
+}
+
+.widget .w-event-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.widget .w-event-title,
+.widget .w-message-subject,
+.widget .w-line-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widget .w-event-title {
+  min-width: 0;
+  font-weight: 600;
+}
+
+/* Today */
+.w-agenda-upnext .w-upnext-title {
+  margin: 3px 0 2px;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.w-agenda-upnext .w-lines {
+  display: grid;
+  gap: 7px;
+  margin-top: 15px;
+  padding-top: 14px;
+  border-top: 1px solid var(--widget-line);
+}
+
+.w-agenda-upnext .w-line {
+  display: flex;
+  gap: 14px;
+}
+
+.w-agenda-upnext .w-line-time {
+  flex: none;
+  width: 82px;
+  color: var(--widget-soft);
+}
+
+.w-agenda-upnext .w-line-text {
+  min-width: 0;
+  font-weight: 500;
+}
+
+.widget .w-day {
+  display: flex;
+  gap: 15px;
+}
+
+.w-day .w-day-number {
+  font-size: 44px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.w-day .w-event-title {
+  font-size: 18px;
+}
+
+.w-day .w-day-events {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  min-width: 0;
+}
+
+/* Calendar */
+.w-calendar-upcoming .w-upcoming {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.w-calendar-upcoming .w-upcoming-date {
+  flex: none;
+  width: 46px;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.w-calendar-upcoming .w-upcoming-day {
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.w-calendar-month .w-month {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+  margin: 9px -6px 0;
+  font-size: 17px;
+  text-align: center;
+}
+
+.w-month .w-month-head {
+  color: var(--widget-soft);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.w-month .w-month-day {
+  position: relative;
+  justify-self: center;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  font-weight: 500;
+  line-height: 33px;
+}
+
+.w-month .w-past {
+  color: var(--widget-soft);
+  font-weight: 400;
+}
+
+.w-month .w-today {
+  background: #fff;
+  color: #000;
+  font-weight: 600;
+}
+
+.w-month .w-busy::after {
+  content: "";
+  position: absolute;
+  bottom: 0.4px;
+  left: 50%;
+  width: 4.4px;
+  height: 4.4px;
+  margin-left: -2.2px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.w-calendar-month .w-month-next {
+  margin-top: 13px;
+}
+
+/* Weather */
+.w-weather-large .w-weather-now {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.w-weather-large .weathericon.wi {
+  --weathermotion-size: 92px;
+
+  font-size: 64px;
+}
+
+.widget .w-gauge-row {
+  gap: 20px;
+}
+
+.widget .w-gauge-row + .w-gauge-row {
+  margin-top: 16px;
+}
+
+.widget .w-gauge {
+  flex: none;
+  position: relative;
+  width: 108px;
+  height: 108px;
+}
+
+.widget .w-dial {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 9;
+}
+
+.w-dial .track {
+  stroke: var(--widget-track);
+}
+
+.w-dial .fill {
+  stroke: #fff;
+}
+
+.w-attention .w-dial .fill {
+  stroke: var(--widget-attention);
+}
+
+.w-dial .gap {
+  fill: var(--color-background, #000);
+}
+
+.w-dial .dot {
+  fill: #fff;
+}
+
+.widget .w-gauge-value {
+  position: absolute;
+  inset: 0;
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 104px;
+  text-align: center;
+}
+
+.w-weather-gauge .w-gauge-value {
+  text-indent: 0.12em;
+}
+
+.w-commute-ring .w-gauge-value {
+  line-height: 92px;
+}
+
+.widget .w-gauge-unit {
+  position: absolute;
+  inset: auto 0 22px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: center;
+}
+
+.widget .w-gauge-ends {
+  position: absolute;
+  inset: auto 19px 0;
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.widget .w-weather-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.w-weather-card .w-weather-card-temp {
+  margin-top: 3px;
+  font-size: 68px;
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.w-weather-card .w-weather-card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.w-weather-card .weathericon.wi {
+  --weathermotion-size: 44px;
+
+  margin-bottom: auto;
+}
+
+/* Forecast */
+.w-forecast-columns .w-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.w-forecast-columns .w-column {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.w-forecast-columns .weathericon.wi {
+  --weathermotion-size: 40px;
+}
+
+.w-forecast-columns .w-column-high {
+  font-size: 23px;
+  font-weight: 600;
+}
+
+.w-forecast-range .w-range {
+  display: grid;
+  grid-template-columns: 56px 36px 36px 1fr 36px;
+  align-items: center;
+  gap: 9px;
+  padding-block: 6px;
+}
+
+.w-forecast-range .w-range + .w-range {
+  border-top: 1px solid rgb(255 255 255 / 14%);
+}
+
+.w-forecast-range .w-range-track {
+  position: relative;
+  height: 5.6px;
+  border-radius: 2.8px;
+  background: rgb(255 255 255 / 18%);
+}
+
+/* Colder is dimmer, warmer is brighter, where Apple goes from blue to orange. */
+.w-forecast-range .w-range-bar {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 2.8px;
+  background: linear-gradient(90deg, rgb(255 255 255 / 60%), #fff);
+}
+
+/* Commute */
+.w-commute-trip .w-trip-minutes {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 46px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.w-commute-trip .w-trip-minutes .w-detail {
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.w-commute-trip .w-trip-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 8px;
+  margin-block: 16px 11px;
+}
+
+.w-commute-trip .w-trip-wait,
+.w-commute-trip .w-trip-drive {
+  flex: 1 1 0;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--widget-track);
+}
+
+.w-commute-trip .w-trip-drive {
+  background: #fff;
+}
+
+.w-commute-trip .w-attention .w-trip-drive {
+  background: var(--widget-attention);
+}
+
+/* Mail and notifications */
+.widget .w-message-subject {
+  color: var(--widget-soft);
+}
+
+.w-mail-inbox .w-message {
+  margin-top: 11px;
+}
+
+.w-mail-inbox .w-message + .w-message {
+  padding-top: 11px;
+  border-top: 1px solid var(--widget-line);
+}
+
+.widget .w-notice {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 17px;
+}
+
+/* Two lines, as on a phone: the subject is all there is to read. */
+.w-mail-stack .w-message-subject {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.w-mail-stack .w-pile-edge {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  height: 34px;
+  margin: -25px 14px 0;
+  border: 1px solid var(--widget-line);
+  border-radius: 0 0 22px 22px;
+  background: var(--widget-card);
+}
+
+.w-mail-stack .w-pile-edge.w-far {
+  z-index: 0;
+  margin-inline: 28px;
+}
+
+.w-mail-stack .w-pile-more {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 9px 0 0 4px;
+}
+
+/* News: the full width of the mirror, under everything. */
+.widget.w-news {
+  width: auto;
+  text-align: center;
+}
+
+.w-news .w-news-title {
+  margin-bottom: 6px;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.w-news .w-stories {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding-inline: 0;
+  text-align: left;
+}
+
+.w-news .w-story {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 20px;
+}
+
+.w-news .w-story + .w-story {
+  border-left: 1px solid var(--widget-line);
+}
+
+.w-news .w-story-title {
+  font-weight: 600;
+  line-height: 1.28;
+}
+
+/* The top of the mirror: no internet, and alerts */
+.widget.w-network,
+.widget.w-alert {
+  width: max-content;
+  margin-inline: auto;
+}
+
+/* Between the two columns, with room to spare on each side. */
+.widget .w-island {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: 290px;
+  box-sizing: border-box;
+  font-size: 17.6px;
+  margin-inline: auto;
+  padding: 10px 21px 10px 16px;
+  border: 1px solid var(--widget-line);
+  border-radius: 28px;
+  background: #000;
+  white-space: nowrap;
+}
+
+.widget .w-island .w-glyph {
+  width: 23px;
+  height: 23px;
+}
+
+.widget .w-island-tall {
+  gap: 15px;
+  padding: 14px 26px 15px 22px;
+  border-radius: 34px;
+  white-space: normal;
+}
+
+.widget .w-island-open {
+  flex-direction: column;
+  gap: 7px;
+  width: 290px;
+  padding: 20px 24px 22px;
+  border-radius: 36px;
+  text-align: center;
+  white-space: normal;
+}
+
+.widget .w-island-open .w-glyph {
+  width: 34px;
+  height: 34px;
+}
+
+.w-network .w-notice,
+.w-alert .w-notice,
+.widget .w-dialog {
+  width: 290px;
+}
+
+.w-network .w-message-subject,
+.w-alert .w-message-subject {
+  white-space: normal;
+}
+
+.widget .w-dialog {
+  padding: 23px 22px;
+  text-align: center;
+}
+
+/* The alert module's own boxes step back when they hold one of these. */
+.ns-box:has(> .ns-box-inner > .widget),
+.ns-alert:has(> .ns-box-inner > .widget) {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+}
+
+/* At the top, not over the middle of the mirror where the module puts it. */
+.ns-alert:has(> .ns-box-inner > .widget) {
+  top: var(--gap-body-top, 60px);
+}
+
+/* Set up your mirror: alone on the screen, so it can be bigger than a widget. */
+.widget.w-setup {
+  width: 400px;
+}
+
+.w-setup .w-qr {
+  display: block;
+  width: 260px;
+  height: 260px;
+  border-radius: 20px;
+  background: #fff;
+  fill: #000;
+}
+
+.w-setup-code .w-large + div {
+  margin-top: 6px;
+}
+
+.w-setup-code .w-qr {
+  margin-block: 18px;
+}
+
+.w-setup-code .w-digits {
+  display: flex;
+  gap: 9px;
+  margin-top: 14px;
+}
+
+.w-setup-code .w-digit {
+  flex: 1;
+  box-sizing: border-box;
+  height: 68px;
+  border: 1px solid var(--widget-line);
+  border-radius: 16px;
+  background: var(--widget-card);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 66px;
+  text-align: center;
+}
+
+/* Between the two halves of the code, which are easier to read across a room as two threes. */
+.w-setup-code .w-digit:nth-child(3) {
+  margin-right: 12px;
+}
+
+.w-setup .w-sheet {
+  padding: 34px 28px 30px;
+  border-radius: 40px;
+  text-align: center;
+}
+
+.w-setup .w-sheet .w-heading {
+  margin-top: 7px;
+  text-wrap: balance;
+}
+
+.w-setup .w-sheet .w-qr {
+  margin: 22px auto;
+}
+
+.w-setup .w-sheet-code {
+  margin-top: 3px;
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* modules/widgets/dev/stage.css */
+/*
+ * What the mirror's own page gives its widgets, for a mirror drawn on another page (stage.js).
+ * css/main.css puts most of this on :root, html and body, which a shadow root doesn't have.
+ */
+:host {
+  --color-text: #999;
+  --color-text-dimmed: #666;
+  --color-text-bright: #fff;
+  --color-background: #000;
+  --font-primary: "Roboto Condensed";
+  --font-secondary: "Roboto";
+  --font-size: 20px;
+  --font-size-xsmall: 15px;
+  --font-size-small: 20px;
+  --font-size-medium: 30px;
+  --font-size-large: 65px;
+  --font-size-xlarge: 75px;
+  --gap-body-top: 60px;
+  --gap-body-right: 60px;
+  --gap-body-bottom: 60px;
+  --gap-body-left: 60px;
+  --gap-modules: 30px;
+
+  display: block;
+  overflow: hidden;
+}
+
+.mirror,
+.tile-inner {
+  color: var(--color-text);
+  font: 400 20px/1.5 "Roboto Condensed", sans-serif;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+  transform-origin: 0 0;
+}
+
+.mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 1920px;
+}
+
+.screen {
+  position: absolute;
+  inset: 60px;
+}
+
+.person {
+  position: absolute;
+  bottom: 0;
+  left: 200px;
+  width: 680px;
+  height: 1320px;
+  fill: #0e0e0f;
+}
+
+.tile-inner {
+  width: 340px;
+}
+
+.tile-inner.is-wide {
+  width: 960px;
+  text-align: center;
+}
+
+.tile-inner.is-setup {
+  width: 440px;
+}
+
+.tile-inner.right {
+  text-align: right;
+}
+
+.tile-inner.center {
+  text-align: center;
+}
+
+.tile-inner .module {
+  margin: 0;
+}
+
+.tile-inner.right .flex {
+  justify-content: flex-end;
+}
+
+.tile-inner.right .widget {
+  margin-left: auto;
+}
+
+.tile-inner .ns-box {
+  position: static;
+  margin-bottom: 0;
+}
+
+/* On the mirror it's halfway up the glass, wherever its module is. */
+.tile-inner .cloud-pairing {
+  position: static;
+  transform: none;
+}
+
+/* As in css/custom.css: the mirror doesn't show the wind. */
+.weather .wi-strong-wind,
+.weather .wi-strong-wind + span {
+  display: none;
+}
+
+/* Font Awesome Free's calendar-check (CC BY 4.0, fontawesome.com) */
+.fa-fw { display: inline-block; width: 1.25em; text-align: center; }
+.fa-calendar-check::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; background: currentcolor; -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20448%20512%22%3E%3Cpath%20fill%3D%22currentColor%22%20d%3D%22M320%200c17.7%200%2032%2014.3%2032%2032l0%2032%2032%200c35.3%200%2064%2028.7%2064%2064l0%20288c0%2035.3-28.7%2064-64%2064L64%20480c-35.3%200-64-28.7-64-64L0%20128C0%2092.7%2028.7%2064%2064%2064l32%200%200-32c0-17.7%2014.3-32%2032-32s32%2014.3%2032%2032l0%2032%20128%200%200-32c0-17.7%2014.3-32%2032-32zm22%20161.7c-10.7-7.8-25.7-5.4-33.5%205.3L189.1%20331.2%20137%20279.1c-9.4-9.4-24.6-9.4-33.9%200s-9.4%2024.6%200%2033.9l72%2072c5%205%2011.9%207.5%2018.8%207s13.4-4.1%2017.5-9.8L347.3%20195.2c7.8-10.7%205.4-25.7-5.3-33.5z%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20448%20512%22%3E%3Cpath%20fill%3D%22currentColor%22%20d%3D%22M320%200c17.7%200%2032%2014.3%2032%2032l0%2032%2032%200c35.3%200%2064%2028.7%2064%2064l0%20288c0%2035.3-28.7%2064-64%2064L64%20480c-35.3%200-64-28.7-64-64L0%20128C0%2092.7%2028.7%2064%2064%2064l32%200%200-32c0-17.7%2014.3-32%2032-32s32%2014.3%2032%2032l0%2032%20128%200%200-32c0-17.7%2014.3-32%2032-32zm22%20161.7c-10.7-7.8-25.7-5.4-33.5%205.3L189.1%20331.2%20137%20279.1c-9.4-9.4-24.6-9.4-33.9%200s-9.4%2024.6%200%2033.9l72%2072c5%205%2011.9%207.5%2018.8%207s13.4-4.1%2017.5-9.8L347.3%20195.2c7.8-10.7%205.4-25.7-5.3-33.5z%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; }
+.wi { display: inline-block; line-height: 1; }

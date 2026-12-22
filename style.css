@@ -552,6 +552,225 @@ details.hint b {
   text-align: center;
 }
 
+/* Choosing how the mirror looks (styles.js) */
+
+.preview {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  pointer-events: none;
+}
+
+.look-mirror .preview,
+.face-mirror .preview {
+  aspect-ratio: 9 / 16;
+}
+
+/* In the settings: side by side */
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px 16px 14px;
+}
+
+.looks + .row {
+  border-top: 0.5px solid var(--line);
+}
+
+.look {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.look-mirror,
+.face-mirror {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #000;
+}
+
+.look[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.look[aria-pressed="true"] .look-mirror {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* On its own screen: swipe through them */
+
+.faces {
+  --face: min(60vw, 250px);
+
+  display: flex;
+  gap: 18px;
+  position: relative; /* So a mirror's offsetLeft is from here. */
+  margin: 8px -16px 0;
+  padding: 8px calc(50% + 16px - var(--face) / 2); /* Room to bring the first and last to the middle. 50% leaves out the margins. */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+/* On a phone the row runs off the screen. With space beside it, it fades out instead. */
+@media (min-width: 513px) {
+  .faces {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 20%, #000 80%, transparent);
+  }
+}
+
+.faces::-webkit-scrollbar,
+.designs::-webkit-scrollbar {
+  display: none;
+}
+
+.face {
+  flex: 0 0 var(--face);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0.45;
+  transform: scale(0.93);
+  transition: opacity 0.25s, transform 0.25s;
+  scroll-snap-align: center;
+  cursor: pointer;
+}
+
+.face.chosen {
+  opacity: 1;
+  transform: none;
+}
+
+.face-mirror {
+  border-radius: 10px;
+}
+
+.face-name {
+  margin-top: 16px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.pages {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pages span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.45;
+}
+
+.pages .chosen {
+  background: var(--text);
+  opacity: 1;
+}
+
+.hint.sample {
+  margin-top: 14px;
+  text-align: center;
+}
+
+/* One widget's designs */
+
+.widget-choice + .widget-choice {
+  border-top: 0.5px solid var(--line);
+}
+
+.widget-choice .row,
+.looks + .row {
+  cursor: pointer;
+}
+
+.designs {
+  display: flex;
+  gap: 12px;
+  position: relative;
+  padding: 6px 16px 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.design {
+  flex: 0 0 172px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.designs.wide {
+  flex-direction: column;
+}
+
+.designs.wide .design {
+  flex-basis: auto;
+}
+
+.design-art {
+  flex: 1;
+  display: grid;
+  align-items: center;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #000;
+}
+
+.design[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.design[aria-pressed="true"] .design-art {
+  outline: 3px solid var(--brand);
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face {
+    transition: none;
+  }
+}
+
 /* Setting up a mirror, one question to a screen (guide.js) */
 
 main.guided {
