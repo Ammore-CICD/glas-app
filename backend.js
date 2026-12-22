@@ -117,8 +117,11 @@ export function supabaseBackend () {
 			return check(await client.rpc("pair_mirror", { p_code: code }));
 		},
 
-		async save (id, name, settings) {
-			return check(await client.from("mirrors").update({ name, settings }).eq("id", id).select(MIRROR_COLUMNS).single());
+		// Saves only if the settings are still the version this phone has. Null if they've changed.
+		async save (mirror, name, settings) {
+			return check(await client.from("mirrors").update({ name, settings })
+				.eq("id", mirror.id).eq("settings_version", mirror.settings_version)
+				.select(MIRROR_COLUMNS).maybeSingle());
 		},
 
 		async unpair (id) {
@@ -212,7 +215,7 @@ export function demoBackend () {
 			return { id: mirror.id, name: mirror.name };
 		},
 
-		async save (id, name, settings) {
+		async save ({ id }, name, settings) {
 			await pause();
 			const mirror = mirrors.find((candidate) => candidate.id === id);
 			Object.assign(mirror, { name, settings: copy(settings), settings_version: mirror.settings_version + 1, last_seen_at: new Date().toISOString() });

@@ -7,6 +7,7 @@
  */
 import { demoBackend, supabaseBackend } from "./backend.js";
 import { createGuide } from "./guide.js";
+import { mergeDrafts } from "./merge.js";
 import { createStyles, readStyle, styleToSave } from "./styles.js";
 
 // What an email link brought the person here for, read before Supabase takes the link apart:
@@ -93,12 +94,14 @@ const linkedCode = (() => {
 const NEWS = [["nyt", "NYT"], ["bbc", "BBC"], ["npr", "NPR"], ["none", "Off"]];
 const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MANAGED = ["style", "ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds", "earlyUpdates"];
 const MAX_COMMUTES = 3; // The mirror shows the first three.
 const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
 const REFRESH_MS = 15000;
+const SAVE_TRIES = 4; // when another phone keeps saving the same mirror
 
 const state = {
 	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, commute, style
@@ -255,6 +258,7 @@ function validate (draft) {
 	if (draft.name.trim().length > 60) return "Keep the mirror's name under 60 characters.";
 	if (draft.ownerName.trim().length > 40) return "Keep your name under 40 characters.";
 	if (Boolean(draft.birthdayMonth) !== Boolean(draft.birthdayDay)) return "Choose both the month and the day of your birthday, or neither.";
+	if (draft.birthdayDay > MONTH_DAYS[draft.birthdayMonth - 1]) return `${MONTHS[draft.birthdayMonth - 1]} doesn't have ${draft.birthdayDay} days. Check your birthday.`;
 	const url = draft.calendarUrl.trim();
 	if (url && !(/^(https?|webcal):\/\/\S+$/i).test(url)) return "That doesn't look like a calendar link. Paste the whole link, from https:// or webcal:// to the end.";
 	for (const commute of draft.commutes) {
@@ -265,6 +269,7 @@ function validate (draft) {
 		if (commute.days.length === 0) return `Choose the days to show ${name}.`;
 		if (!commute.from || !commute.until || commute.from >= commute.until) return `${name}: the hours to show it need to end after they start.`;
 	}
+	if (draft.commutes.length > MAX_COMMUTES) return "The mirror shows three commutes. Another phone added one too: delete one of them.";
 	if (draft.commutes.length > 0 && !draft.home) return "Add your home address. Commutes start from there.";
 	return "";
 }
@@ -339,14 +344,47 @@ function openMirror (mirror) {
 	else show("settings");
 }
 
-// Save the form to the cloud, which hands it to the mirror.
+// Save the form to the cloud, which hands it to the mirror. The cloud only takes it if the settings
+// are still the ones this phone started from. If another phone saved in the meantime, both sets of
+// changes go together. Returns whether there were any from another phone.
 async function saveDraft () {
-	const { draft } = state;
-	const sent = JSON.stringify(draft);
-	const mirror = current();
-	const updated = await api.save(mirror.id, draft.name.trim(), fromDraft(draft, mirror.settings ?? {}));
-	state.mirrors = state.mirrors.map((candidate) => (candidate.id === updated.id ? updated : candidate));
-	state.saved = sent;
+	const before = JSON.parse(state.saved);
+	const sent = JSON.parse(JSON.stringify(state.draft)); // They may type on while it saves.
+	let mirror = current();
+	let form = sent;
+	for (let tries = 0; tries < SAVE_TRIES; tries++) {
+		const updated = await api.save(mirror, form.name.trim(), fromDraft(form, mirror.settings ?? {}));
+		if (updated) {
+			state.mirrors = state.mirrors.map((candidate) => (candidate.id === updated.id ? updated : candidate));
+			if (state.mirrorId === updated.id && state.draft) settle(sent, toDraft(updated));
+			return JSON.stringify(form) !== JSON.stringify(sent);
+		}
+		mirror = (await api.mirrors()).find((candidate) => candidate.id === mirror.id);
+		if (!mirror) throw new Error("This mirror isn't in your account any more.");
+		form = mergeDrafts(before, sent, toDraft(mirror));
+	}
+	throw new Error("Another phone is changing this mirror too. Try again in a moment.");
+}
+
+// The form after a save: as the cloud has it now, with anything they've typed since it was sent.
+function settle (sent, saved) {
+	const open = editing();
+	state.saved = JSON.stringify(saved);
+	state.draft = mergeDrafts(sent, state.draft, saved);
+	if (!open) return;
+	// The commute they have open may have moved, or been deleted on the other phone.
+	if (editing()?.placeId === open.placeId) return;
+	const index = state.draft.commutes.findIndex((commute) => commute.placeId === open.placeId);
+	state.commuteIndex = index === -1 ? null : index;
+	if (index === -1 && state.screen === "commute") state.screen = "settings";
+}
+
+// Ask before leaving changes behind. After a yes they're gone, so nothing asks about them again.
+function discardChanges (question) {
+	if (!dirty()) return true;
+	if (!confirm(question)) return false;
+	state.draft = JSON.parse(state.saved);
+	return true;
 }
 
 // Run an action that talks to the cloud, showing it's busy and any error it ends with.
@@ -485,6 +523,7 @@ const actions = {
 	},
 
 	addMirror () {
+		if (!discardChanges("Add a mirror without saving your changes to this one?")) return;
 		state.error = "";
 		state.code = state.linkedCode ? spacedCode(state.linkedCode) : "";
 		show("pair");
@@ -509,7 +548,7 @@ const actions = {
 	},
 
 	allMirrors () {
-		if (dirty() && !confirm("Leave without saving your changes?")) return;
+		if (!discardChanges("Leave without saving your changes?")) return;
 		state.mirrorId = null;
 		show("choose");
 	},
@@ -645,10 +684,8 @@ const actions = {
 			return render();
 		}
 		await busy(async () => {
-			await saveDraft();
-			state.draft = toDraft(current());
-			state.saved = JSON.stringify(state.draft);
-			flash("Saved. Your mirror updates in a few seconds.");
+			const merged = await saveDraft();
+			flash(merged ? "Saved, along with the changes from another phone." : "Saved. Your mirror updates in a few seconds.");
 		});
 	},
 
@@ -663,7 +700,7 @@ const actions = {
 	},
 
 	async signOut () {
-		if (dirty() && !confirm("Sign out without saving your changes?")) return;
+		if (!discardChanges("Sign out without saving your changes?")) return;
 		await api.signOut();
 		setLinkedCodeAside();
 		Object.assign(state, { mirrors: [], mirrorId: null, draft: null, saved: "", commuteIndex: null, search: null, outlook: null, outlookError: "", authMode: "signIn", error: "" });
@@ -1150,8 +1187,7 @@ const screens = {
 };
 
 // The input that had focus, so it can have it back after the screen is redrawn.
-function focusKey () {
-	const element = document.activeElement;
+function focusKey (element) {
 	for (const attribute of ["data-field", "data-commute-field", "data-auth"]) {
 		const value = element?.getAttribute?.(attribute);
 		if (value) return `[${attribute}='${value}']`;
@@ -1162,11 +1198,18 @@ function focusKey () {
 }
 
 function render () {
-	const focused = focusKey();
+	const active = document.activeElement;
+	const focused = focusKey(active);
+	const caret = focused ? [active.selectionStart, active.selectionEnd] : []; // Nulls for an email box.
 	root.classList.toggle("guided", state.screen === "guide");
 	root.innerHTML = demoBanner() + screens[state.screen]()
 		+ (state.notice ? `<div class="toast" role="status">${escapeHtml(state.notice)}</div>` : "");
-	if (focused) root.querySelector(focused)?.focus();
+	if (focused) {
+		const input = root.querySelector(focused);
+		input?.focus();
+		// Keep typing where they were, not at the start.
+		if (Number.isInteger(caret[0])) input?.setSelectionRange?.(...caret);
+	}
 	styles.mount();
 }
 
