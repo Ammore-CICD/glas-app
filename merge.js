@@ -30,27 +30,28 @@ function mergeStyle (before, here, there) {
 	return merged;
 }
 
-// Commutes go by where they lead, as two phones may have added or removed different ones. Two to
-// the same place are told apart by their order.
-function byPlace (commutes) {
+// Commutes and medications are lists, and two phones may have added or removed different ones. A
+// commute goes by where it leads, and a medication by its id. Two with the same key are told apart by
+// their order.
+function byKey (list, key) {
 	const seen = {};
-	return new Map(commutes.map((commute) => {
-		seen[commute.placeId] = (seen[commute.placeId] ?? 0) + 1;
-		return [`${commute.placeId} ${seen[commute.placeId]}`, commute];
+	return new Map(list.map((item) => {
+		seen[item[key]] = (seen[item[key]] ?? 0) + 1;
+		return [`${item[key]} ${seen[item[key]]}`, item];
 	}));
 }
 
-function mergeCommutes (before, here, there) {
+function mergeList (before, here, there, key) {
 	if (same(here, before)) return there;
-	const [old, ours, theirs] = [before, here, there].map(byPlace);
+	const [old, ours, theirs] = [before, here, there].map((list) => byKey(list, key));
 	const merged = [];
-	for (const [place, commute] of ours) {
-		if (!old.has(place)) merged.push(commute); // Added here.
-		else if (theirs.has(place)) merged.push(pick(old.get(place), commute, theirs.get(place)));
-		else if (!same(commute, old.get(place))) merged.push(commute); // Removed there, but changed here.
+	for (const [name, item] of ours) {
+		if (!old.has(name)) merged.push(item); // Added here.
+		else if (theirs.has(name)) merged.push(pick(old.get(name), item, theirs.get(name)));
+		else if (!same(item, old.get(name))) merged.push(item); // Removed there, but changed here.
 	}
-	for (const [place, commute] of theirs) {
-		if (!old.has(place) && !ours.has(place)) merged.push(commute); // Added there.
+	for (const [name, item] of theirs) {
+		if (!old.has(name) && !ours.has(name)) merged.push(item); // Added there.
 	}
 	return merged;
 }
@@ -65,7 +66,8 @@ export function mergeDrafts (before, here, there) {
 	const merged = {};
 	for (const key of Object.keys(there)) merged[key] = pick(before[key], here[key], there[key]);
 	merged.style = mergeStyle(before.style, here.style, there.style);
-	merged.commutes = mergeCommutes(before.commutes, here.commutes, there.commutes);
+	merged.commutes = mergeList(before.commutes, here.commutes, there.commutes, "placeId");
+	merged.medications = mergeList(before.medications, here.medications, there.medications, "id");
 
 	// A birthday's month and day belong together.
 	const birthday = ({ birthdayMonth, birthdayDay }) => ({ birthdayMonth, birthdayDay });

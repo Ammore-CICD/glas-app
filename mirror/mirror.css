@@ -501,6 +501,51 @@ iframe.newsfeed-fullarticle {
   line-height: 1.4;
 }
 
+/* modules/cloud/medication/medication.css */
+.medication {
+  max-width: 340px;
+  text-align: left;
+}
+
+/* A very long list can reach the modules above it. It covers them, so both don't show at once. */
+.medication:has(.medication-line) {
+  background: var(--color-background);
+}
+
+.medication-now {
+  margin-bottom: 6px;
+}
+
+/* The time in a narrow column, as in Today, with what to take beside it. */
+.medication-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.medication-time {
+  flex: none;
+  width: 64px;
+  text-align: right;
+}
+
+/* Never cut short: the dose is at the end. */
+.medication-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* One of many. A name that wraps is set in, so it's plain where the next one starts. */
+.medication-line {
+  padding-left: 0.8em;
+  text-indent: -0.8em;
+}
+
+.medication-more {
+  margin-left: 76px;
+}
+
 /* modules/cloud/outlook/outlook.css */
 .outlook {
   max-width: 340px;
@@ -1228,6 +1273,80 @@ body.weathermotion-still-forecast .weather table {
 
 .w-commute-trip .w-attention .w-trip-drive {
   background: var(--widget-attention);
+}
+
+/* A very long list can reach the widgets above it. It covers them, so both don't show at once. */
+.w-medication.w-family-lock:has(.w-dose-line) {
+  background: var(--color-background, #000);
+}
+
+/* Medication. A due one's name wraps instead of being cut short: the dose is at the end of it. */
+.w-medication .w-upnext-title {
+  margin: 3px 0 2px;
+  overflow-wrap: anywhere;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.w-medication .w-doses {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  margin-top: 11px;
+}
+
+.w-medication .w-dose + .w-dose {
+  padding-top: 11px;
+  border-top: 1px solid var(--widget-line);
+}
+
+.w-medication .w-dose-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+/* One of many. A name that wraps is set in, so it's plain where the next one starts. */
+.w-medication .w-dose-line {
+  padding-left: 0.8em;
+  text-indent: -0.8em;
+}
+
+.w-medication .w-between > .w-detail {
+  flex: none;
+}
+
+.w-medication .w-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  margin-top: 15px;
+  padding-top: 14px;
+  border-top: 1px solid var(--widget-line);
+}
+
+.w-medication .w-line {
+  display: flex;
+  gap: 14px;
+}
+
+.w-medication .w-line-time {
+  flex: none;
+  width: 82px;
+  color: var(--widget-soft);
+}
+
+.w-medication .w-line-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-weight: 500;
+}
+
+.w-medication .w-dose-next {
+  margin-top: 15px;
 }
 
 /* Mail and notifications */

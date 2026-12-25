@@ -49,6 +49,15 @@
 		// As the cloud answers: it knows each commute by its place in the owner's list.
 		commute: { index: 0, minutes: 24, typicalMinutes: 23, via: "I-76 E" },
 
+		// What's due at 8:12, and still to come today. dev/config.preview.js has the same as settings.
+		medication: {
+			due: [{ at: at("08:00"), medications: [{ name: "Lisinopril", dose: "10 mg" }, { name: "Metformin", dose: "500 mg", note: "With food" }] }],
+			later: [
+				{ at: at("19:00"), medications: [{ name: "Metformin", dose: "500 mg", note: "With food" }] },
+				{ at: at("22:00"), medications: [{ name: "Atorvastatin", dose: "20 mg" }] }
+			]
+		},
+
 		newsSource: "New York Times",
 		news: [
 			{ title: "City Council Approves Plan to Extend the Riverfront Trail by Four Miles", minutesAgo: 18 },

@@ -14,7 +14,7 @@ const { CATALOG, SETS, designsOf, has } = globalThis.WidgetDesigns;
 const { WidgetStage, WeatherMotion } = globalThis;
 
 // The notices, like "No internet", go with the style.
-const WIDGETS = ["clock", "greeting", "agenda", "calendar", "weather", "forecast", "commute", "mail", "news"];
+const WIDGETS = ["clock", "greeting", "agenda", "calendar", "weather", "forecast", "commute", "medication", "mail", "news"];
 const STILL = "svg * { animation: none !important; }"; // Nine moving mirrors would wear on a phone's battery.
 const SETTLE_MS = 120; // how long after the last bit of a swipe the gallery has come to rest
 

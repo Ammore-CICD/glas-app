@@ -1,12 +1,15 @@
 /*
  * Lumina: the phone app for a Lumina Mirror. Sign in, pair a mirror with the code it shows, set it
- * up one question at a time (guide.js), then change its settings and commutes whenever they like.
+ * up one question at a time (guide.js), then change its settings, commutes and medications whenever
+ * they like.
  * The mirror picks up a change within a few seconds.
  *
  * Open it with ?demo to try it without an account. Nothing is saved in the demo.
  */
 import { demoBackend, supabaseBackend } from "./backend.js";
+import { createFeatures } from "./features.js";
 import { createGuide } from "./guide.js";
+import { createMedications, medicationProblem, medicationsToSave, readMedications } from "./medications.js";
 import { mergeDrafts } from "./merge.js";
 import { createStyles, readStyle, styleToSave } from "./styles.js";
 import { createWifi } from "./wifi.js";
@@ -97,7 +100,7 @@ const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MANAGED = ["style", "ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "news", "sleepAfterSeconds", "earlyUpdates"];
+const MANAGED = ["style", "ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "medications", "news", "sleepAfterSeconds", "earlyUpdates"];
 const MAX_COMMUTES = 3; // The mirror shows the first three.
 const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
@@ -106,7 +109,7 @@ const REFRESH_MS = 15000;
 const SAVE_TRIES = 4; // when another phone keeps saving the same mirror
 
 const state = {
-	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, moved, commute, style, wifi
+	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, moved, commute, medication, style, wifi
 	authMode: "signIn", // signIn or signUp
 	emailSentFor: "signUp", // what the check-your-email screen is about: signUp or reset
 	email: "",
@@ -118,8 +121,9 @@ const state = {
 	mirrorId: null,
 	draft: null, // the settings form while it's being edited
 	saved: "", // the draft as last saved, to tell whether anything changed
+	feature: "greeting", // the tab that's open in the settings
 	commuteIndex: null, // the commute being edited
-	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute, the style or the Wi-Fi
+	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute, a medication, the style or the Wi-Fi
 	search: null, // an open place search: { target: location, home or commute, query, results, message }
 	outlook: null, // the connected Outlook account: { email, needsReconnect }
 	outlookError: "",
@@ -209,6 +213,7 @@ function toDraft (mirror) {
 			arriveBy: commute.arriveBy ?? "",
 			firstMeeting: commute.firstMeeting === true
 		})),
+		medications: readMedications(settings.medications),
 		news: settings.news ?? "nyt",
 		sleepAfterSeconds: settings.sleepAfterSeconds ?? 30,
 		earlyUpdates: settings.earlyUpdates === true
@@ -242,6 +247,7 @@ function fromDraft (draft, previous) {
 		if (commute.firstMeeting) saved.firstMeeting = true;
 		return saved;
 	});
+	if (draft.medications.length > 0) settings.medications = medicationsToSave(draft.medications);
 	Object.assign(settings, {
 		units: draft.units,
 		timeFormat: draft.timeFormat,
@@ -255,25 +261,39 @@ function fromDraft (draft, previous) {
 	return settings;
 }
 
-function validate (draft) {
-	if (!draft.name.trim()) return "Give the mirror a name.";
-	if (draft.name.trim().length > 60) return "Keep the mirror's name under 60 characters.";
-	if (draft.ownerName.trim().length > 40) return "Keep your name under 40 characters.";
-	if (Boolean(draft.birthdayMonth) !== Boolean(draft.birthdayDay)) return "Choose both the month and the day of your birthday, or neither.";
-	if (draft.birthdayDay > MONTH_DAYS[draft.birthdayMonth - 1]) return `${MONTHS[draft.birthdayMonth - 1]} doesn't have ${draft.birthdayDay} days. Check your birthday.`;
+// What has to be put right before the form can be saved, and the settings tab it's under (none for the
+// mirror's name). Null when nothing does.
+function findProblem (draft) {
+	const at = (feature, message) => ({ feature, message });
+	if (!draft.name.trim()) return at(null, "Give the mirror a name.");
+	if (draft.name.trim().length > 60) return at(null, "Keep the mirror's name under 60 characters.");
+	if (draft.ownerName.trim().length > 40) return at("greeting", "Keep your name under 40 characters.");
+	if (Boolean(draft.birthdayMonth) !== Boolean(draft.birthdayDay)) return at("greeting", "Choose both the month and the day of your birthday, or neither.");
+	if (draft.birthdayDay > MONTH_DAYS[draft.birthdayMonth - 1]) return at("greeting", `${MONTHS[draft.birthdayMonth - 1]} doesn't have ${draft.birthdayDay} days. Check your birthday.`);
 	const url = draft.calendarUrl.trim();
-	if (url && !(/^(https?|webcal):\/\/\S+$/i).test(url)) return "That doesn't look like a calendar link. Paste the whole link, from https:// or webcal:// to the end.";
+	if (url && !(/^(https?|webcal):\/\/\S+$/i).test(url)) return at("calendar", "That doesn't look like a calendar link. Paste the whole link, from https:// or webcal:// to the end.");
 	for (const commute of draft.commutes) {
 		const name = commute.name.trim();
-		if (!name) return "Give each commute a name.";
-		if (name.length > 30) return `Keep "${name.slice(0, 30)}…" under 30 characters.`;
-		if (!commute.placeId) return `Choose where ${name} is.`;
-		if (commute.days.length === 0) return `Choose the days to show ${name}.`;
-		if (!commute.from || !commute.until || commute.from >= commute.until) return `${name}: the hours to show it need to end after they start.`;
+		if (!name) return at("commute", "Give each commute a name.");
+		if (name.length > 30) return at("commute", `Keep "${name.slice(0, 30)}…" under 30 characters.`);
+		if (!commute.placeId) return at("commute", `Choose where ${name} is.`);
+		if (commute.days.length === 0) return at("commute", `Choose the days to show ${name}.`);
+		if (!commute.from || !commute.until || commute.from >= commute.until) return at("commute", `${name}: the hours to show it need to end after they start.`);
 	}
-	if (draft.commutes.length > MAX_COMMUTES) return "The mirror shows three commutes. Another phone added one too: delete one of them.";
-	if (draft.commutes.length > 0 && !draft.home) return "Add your home address. Commutes start from there.";
-	return "";
+	if (draft.commutes.length > MAX_COMMUTES) return at("commute", "The mirror shows three commutes. Another phone added one too: delete one of them.");
+	if (draft.commutes.length > 0 && !draft.home) return at("commute", "Add your home address. Commutes start from there.");
+	const medication = medicationProblem(draft.medications);
+	return medication ? at("medications", medication) : null;
+}
+
+const validate = (draft) => findProblem(draft)?.message ?? "";
+
+// Say what's wrong, with the tab it's under open behind it.
+function stopAt ({ feature, message }) {
+	state.error = message;
+	if (feature) state.feature = feature;
+	render();
+	if (feature && state.screen === "settings") features.reveal();
 }
 
 // ---------- flow ----------
@@ -286,6 +306,7 @@ function show (screen, scroll = 0) {
 
 async function boot () {
 	state.outlookError = landing.outlookError; // shown with the Outlook settings, after signing in if need be
+	if (landing.outlookFinish || landing.outlookError) state.feature = "outlook"; // where they left from
 	state.linkedCode = rememberedCode() || (codeIsSpent(linkedCode) ? "" : linkedCode);
 	try {
 		if (landing.error) {
@@ -373,6 +394,7 @@ function settle (sent, saved) {
 	const open = editing();
 	state.saved = JSON.stringify(saved);
 	state.draft = mergeDrafts(sent, state.draft, saved);
+	medications.settled();
 	if (!open) return;
 	// The commute they have open may have moved, or been deleted on the other phone.
 	if (editing()?.placeId === open.placeId) return;
@@ -703,11 +725,8 @@ const actions = {
 	},
 
 	async saveMoved () {
-		const problem = validate(state.draft);
-		if (problem) {
-			state.error = problem;
-			return render();
-		}
+		const problem = findProblem(state.draft);
+		if (problem) return stopAt(problem);
 		await busy(async () => {
 			if (dirty()) await saveDraft();
 			await answerMoved(true);
@@ -720,11 +739,8 @@ const actions = {
 	// ----- saving and the account -----
 
 	async save () {
-		const problem = validate(state.draft);
-		if (problem) {
-			state.error = problem;
-			return render();
-		}
+		const problem = findProblem(state.draft);
+		if (problem) return stopAt(problem);
 		await busy(async () => {
 			const merged = await saveDraft();
 			flash(merged ? "Saved, along with the changes from another phone." : "Saved. Your mirror updates in a few seconds.");
@@ -1024,6 +1040,102 @@ function homeRow () {
 		${open ? searchHtml("Search for your address") + (home ? "<button class=\"row link-row danger\" data-action=\"removeHome\">Remove home address</button>" : "") : ""}`;
 }
 
+// What there is to set about each feature, under its tab in the settings (features.js).
+const panels = {
+	greeting: () => {
+		const draft = state.draft;
+		const days = Array.from({ length: 31 }, (_, i) => i + 1);
+		return `
+		<h2 class="section-title">Greeting</h2>
+		<div class="group">
+			<label class="row"><span class="label">Your name</span>
+				<input type="text" data-field="ownerName" value="${escapeHtml(draft.ownerName)}" maxlength="40" placeholder="Optional" autocomplete="given-name"></label>
+			<div class="row"><span class="label">Birthday</span>
+				<span class="selects">
+					<select data-field="birthdayMonth" aria-label="Birthday month"><option value="0">Month</option>${MONTHS.map((month, i) => `<option value="${i + 1}" ${draft.birthdayMonth === i + 1 ? "selected" : ""}>${month}</option>`).join("")}</select>
+					<select data-field="birthdayDay" aria-label="Birthday day"><option value="0">Day</option>${days.map((day) => `<option value="${day}" ${draft.birthdayDay === day ? "selected" : ""}>${day}</option>`).join("")}</select>
+				</span></div>
+		</div>
+		<p class="hint">The mirror greets you by name, and wishes you a happy birthday on the day.</p>`;
+	},
+
+	weather: () => `
+		<h2 class="section-title">Weather</h2>
+		<div class="group">
+			${locationRow()}
+			<div class="row"><span class="label">Units</span>${segmented("units", [["imperial", "°F"], ["metric", "°C"]], "Units")}</div>
+		</div>
+		<p class="hint">The clock is set to this city's time zone.</p>`,
+
+	clock: () => `
+		<h2 class="section-title">Clock</h2>
+		<div class="group">
+			<div class="row"><span class="label">Format</span>${segmented("timeFormat", [[12, "12-hour"], [24, "24-hour"]], "Clock format", true)}</div>
+		</div>
+		<p class="hint">The clock follows the city you choose under Weather.</p>`,
+
+	calendar: () => `
+		<h2 class="section-title">Calendar</h2>
+		<div class="group">
+			<div class="row"><span class="label">US holidays</span>
+				<button class="switch" role="switch" aria-checked="${state.draft.holidays}" aria-label="US holidays" data-action="toggle" data-field="holidays"></button></div>
+			<label class="row stacked"><span class="label">Your calendar's private link</span>
+				<input type="url" data-field="calendarUrl" value="${escapeHtml(state.draft.calendarUrl)}" placeholder="https://… or webcal://…" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+		</div>
+		${calendarHelp()}`,
+
+	outlook: () => `
+		<h2 class="section-title">Outlook</h2>
+		${outlookHtml()}`,
+
+	commute: () => {
+		const draft = state.draft;
+		return `
+		<h2 class="section-title">Commute</h2>
+		<div class="group">
+			${homeRow()}
+			${draft.commutes.map((commute, index) => `
+			<button class="row place" data-action="editCommute" data-index="${index}">
+				<span class="place-name">${escapeHtml(commute.name)}</span>
+				<span class="muted place-detail">${escapeHtml(daysText(commute.days))} · ${escapeHtml(hoursText(commute.from, commute.until, draft.timeFormat))} <span class="chevron">›</span></span>
+			</button>`).join("")}
+			${draft.commutes.length < MAX_COMMUTES ? "<button class=\"row link-row\" data-action=\"addCommute\">Add a commute</button>" : ""}
+		</div>
+		<p class="hint">At those times, the mirror shows the drive from home with today's traffic.</p>`;
+	},
+
+	medications: () => medications.section(),
+
+	news: () => `
+		<h2 class="section-title">News</h2>
+		<div class="group">
+			<div class="row"><span class="label">Headlines</span>${segmented("news", NEWS, "News source")}</div>
+		</div>
+		<p class="hint">The latest headlines, along the bottom of the mirror.</p>`,
+
+	sleep: () => `
+		<h2 class="section-title">Sleep</h2>
+		<div class="group">
+			<div class="row stacked"><span class="label">Sleep after</span>${segmented("sleepAfterSeconds", SLEEP, "Sleep after", true)}</div>
+		</div>
+		<p class="hint">How long the mirror waits after everyone has left before it goes dark.</p>`,
+
+	wifi: () => `
+		<h2 class="section-title">Wi-Fi</h2>
+		<div class="group">
+			<button class="row place" data-action="openWifi"><span>Change Wi-Fi</span><span class="muted"><span class="chevron">›</span></span></button>
+		</div>
+		<p class="hint">Switch your mirror to another network, or add the next one before you move.</p>`,
+
+	software: () => `
+		<h2 class="section-title">Software</h2>
+		<div class="group">
+			<div class="row"><span class="label">Get updates early</span>
+				<button class="switch" role="switch" aria-checked="${state.draft.earlyUpdates}" aria-label="Get updates early" data-action="toggle" data-field="earlyUpdates"></button></div>
+		</div>
+		<p class="hint">Your mirror updates itself overnight, or while nobody's around. Turn this on to get each update as soon as it's out, before most mirrors.</p>`
+};
+
 const screens = {
 	loading: () => "<div class=\"center\"><div class=\"wordmark\">Lumina</div></div>",
 
@@ -1122,13 +1234,10 @@ const screens = {
 			<button class="link" data-action="signOut">Sign out</button>
 		</div>`,
 
-	settings: () => {
-		const draft = state.draft;
-		const days = Array.from({ length: 31 }, (_, i) => i + 1);
-		return `
+	settings: () => `
 		<header class="top">
 			${state.mirrors.length > 1 ? "<button class=\"link back\" data-action=\"allMirrors\">‹ Mirrors</button>" : ""}
-			<input class="title-input" data-field="name" value="${escapeHtml(draft.name)}" maxlength="60" aria-label="Mirror name">
+			<input class="title-input" data-field="name" value="${escapeHtml(state.draft.name)}" maxlength="60" aria-label="Mirror name">
 			${statusHtml()}
 		</header>
 		${movedHtml()}
@@ -1136,85 +1245,14 @@ const screens = {
 
 		${styles.section()}
 
-		<h2 class="section-title">Greeting</h2>
-		<div class="group">
-			<label class="row"><span class="label">Your name</span>
-				<input type="text" data-field="ownerName" value="${escapeHtml(draft.ownerName)}" maxlength="40" placeholder="Optional" autocomplete="given-name"></label>
-			<div class="row"><span class="label">Birthday</span>
-				<span class="selects">
-					<select data-field="birthdayMonth" aria-label="Birthday month"><option value="0">Month</option>${MONTHS.map((month, i) => `<option value="${i + 1}" ${draft.birthdayMonth === i + 1 ? "selected" : ""}>${month}</option>`).join("")}</select>
-					<select data-field="birthdayDay" aria-label="Birthday day"><option value="0">Day</option>${days.map((day) => `<option value="${day}" ${draft.birthdayDay === day ? "selected" : ""}>${day}</option>`).join("")}</select>
-				</span></div>
-		</div>
-		<p class="hint">The mirror greets you by name, and wishes you a happy birthday on the day.</p>
-
-		<h2 class="section-title">Weather</h2>
-		<div class="group">
-			${locationRow()}
-			<div class="row"><span class="label">Units</span>${segmented("units", [["imperial", "°F"], ["metric", "°C"]], "Units")}</div>
-		</div>
-		<p class="hint">The clock is set to this city's time zone.</p>
-
-		<h2 class="section-title">Clock</h2>
-		<div class="group">
-			<div class="row"><span class="label">Format</span>${segmented("timeFormat", [[12, "12-hour"], [24, "24-hour"]], "Clock format", true)}</div>
-		</div>
-
-		<h2 class="section-title">Calendar</h2>
-		<div class="group">
-			<div class="row"><span class="label">US holidays</span>
-				<button class="switch" role="switch" aria-checked="${draft.holidays}" aria-label="US holidays" data-action="toggle" data-field="holidays"></button></div>
-			<label class="row stacked"><span class="label">Your calendar's private link</span>
-				<input type="url" data-field="calendarUrl" value="${escapeHtml(draft.calendarUrl)}" placeholder="https://… or webcal://…" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-		</div>
-		${calendarHelp()}
-
-		<h2 class="section-title">Outlook</h2>
-		${outlookHtml()}
-
-		<h2 class="section-title">Commute</h2>
-		<div class="group">
-			${homeRow()}
-			${draft.commutes.map((commute, index) => `
-			<button class="row place" data-action="editCommute" data-index="${index}">
-				<span class="place-name">${escapeHtml(commute.name)}</span>
-				<span class="muted place-detail">${escapeHtml(daysText(commute.days))} · ${escapeHtml(hoursText(commute.from, commute.until, draft.timeFormat))} <span class="chevron">›</span></span>
-			</button>`).join("")}
-			${draft.commutes.length < MAX_COMMUTES ? "<button class=\"row link-row\" data-action=\"addCommute\">Add a commute</button>" : ""}
-		</div>
-		<p class="hint">At those times, the mirror shows the drive from home with today's traffic.</p>
-
-		<h2 class="section-title">News</h2>
-		<div class="group">
-			<div class="row"><span class="label">Headlines</span>${segmented("news", NEWS, "News source")}</div>
-		</div>
-
-		<h2 class="section-title">Sleep</h2>
-		<div class="group">
-			<div class="row stacked"><span class="label">Sleep after</span>${segmented("sleepAfterSeconds", SLEEP, "Sleep after", true)}</div>
-		</div>
-		<p class="hint">How long the mirror waits after everyone has left before it goes dark.</p>
-
-		<h2 class="section-title">Wi-Fi</h2>
-		<div class="group">
-			<button class="row place" data-action="openWifi"><span>Change Wi-Fi</span><span class="muted"><span class="chevron">›</span></span></button>
-		</div>
-		<p class="hint">Switch your mirror to another network, or add the next one before you move.</p>
-
-		<h2 class="section-title">Software</h2>
-		<div class="group">
-			<div class="row"><span class="label">Get updates early</span>
-				<button class="switch" role="switch" aria-checked="${draft.earlyUpdates}" aria-label="Get updates early" data-action="toggle" data-field="earlyUpdates"></button></div>
-		</div>
-		<p class="hint">Your mirror updates itself overnight, or while nobody's around. Turn this on to get each update as soon as it's out, before most mirrors.</p>
+		${features.section()}
 
 		<div class="footer">
 			<button class="link" data-action="addMirror">Add another mirror</button>
 			<button class="link danger" data-action="remove">Remove this mirror</button>
 			<button class="link" data-action="signOut">Sign out</button>
 		</div>
-		${saveBar()}`;
-	},
+		${saveBar()}`,
 
 	moved: () => {
 		const { home, commutes, name } = state.draft;
@@ -1277,7 +1315,7 @@ const screens = {
 
 // The input that had focus, so it can have it back after the screen is redrawn.
 function focusKey (element) {
-	for (const attribute of ["data-field", "data-commute-field", "data-auth", "data-wifi"]) {
+	for (const attribute of ["data-field", "data-commute-field", "data-medication-field", "data-medication-time", "data-auth", "data-wifi"]) {
 		const value = element?.getAttribute?.(attribute);
 		if (value) return `[${attribute}='${value}']`;
 	}
@@ -1300,6 +1338,7 @@ function render () {
 		if (Number.isInteger(caret[0])) input?.setSelectionRange?.(...caret);
 	}
 	styles.mount();
+	features.mount();
 }
 
 // Typing doesn't redraw the screen; it only updates the save bar. The guide saves as they go.
@@ -1317,8 +1356,11 @@ const guide = createGuide({
 	escapeHtml, searchHtml, calendarHelp, shortPlace, hoursText, sleepText
 });
 screens.guide = guide.screen;
+const medications = createMedications({ state, actions, root, show, render, changed, saveBar, escapeHtml, clockTime, daysText, dayNames: DAY_NAMES });
+screens.medication = medications.screen;
 const styles = createStyles({ state, actions, root, show, render, changed, saveBar, escapeHtml });
 screens.style = styles.screen;
+const features = createFeatures({ state, actions, root, panels, needsAttention: (feature) => feature === "outlook" && state.outlook?.needsReconnect === true });
 const wifi = createWifi({ state, actions, root, api, show, render, current, status, flash, escapeHtml });
 screens.wifi = wifi.screen;
 
@@ -1347,6 +1389,8 @@ function onInput (event) {
 		searchPlaces(target.value);
 	} else if (target.dataset.wifi) {
 		wifi.input(target);
+	} else if (target.dataset.medicationField || target.dataset.medicationTime) {
+		medications.input(target);
 	} else if (target.dataset.commuteField && editing()) {
 		editing()[target.dataset.commuteField] = target.value;
 		changed();
@@ -1366,7 +1410,7 @@ root.addEventListener("change", (event) => {
 
 // Keep the mirror's online status current without disturbing the form.
 setInterval(async () => {
-	if (!["settings", "commute"].includes(state.screen) || state.busy || document.hidden) return;
+	if (!["settings", "commute", "medication"].includes(state.screen) || state.busy || document.hidden) return;
 	try {
 		const fresh = (await api.mirrors()).find((mirror) => mirror.id === state.mirrorId);
 		if (!fresh) return;

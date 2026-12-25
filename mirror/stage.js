@@ -18,6 +18,7 @@
 		forecast: ["top right", "weather"],
 		commute: ["top right", "commute"],
 		mail: ["top right", "outlook"],
+		medication: ["bottom left", "medication"],
 		news: ["bottom bar", "newsfeed"],
 		setup: ["bottom right", "cloud"]
 	};
@@ -43,6 +44,7 @@
 			case "weather": return { ...S.weather, place };
 			case "forecast": return { now, days: S.forecast };
 			case "commute": return { now, hour24: false, trips: [{ ...S.commute, name: "Work", arriveBy: S.at("09:00") }] };
+			case "medication": return { now, hour24: false, ...S.medication };
 			case "mail": return { now, more: false, messages: S.mail.map((message) => ({ ...message, received: new Date(message.received) })) };
 			case "news": return { now, index: 0, items: S.news.map((item) => ({ title: item.title, source: S.newsSource, published: new Date(S.now - item.minutesAgo * 60000) })) };
 			case "setup": return { code: S.pairingCode, qr, offline: false };
@@ -103,7 +105,7 @@
 		const at = (region) => `<div class="region ${region}"><div class="container">${drawAll(region)}</div></div>`;
 		return `<div class="mirror">${setup ? "" : PERSON}<div class="screen">
 			<div class="region top bar"><div class="container"></div>${at("top left")}${at("top center")}${at("top right")}</div>
-			<div class="region bottom bar"><div class="container">${drawAll("bottom bar")}</div>${at("bottom right")}</div>
+			<div class="region bottom bar"><div class="container">${drawAll("bottom bar")}</div>${at("bottom left")}${at("bottom right")}</div>
 			${moment === "alert" ? onPage("alert", designs.alert, options) : ""}</div></div>`;
 	}
 

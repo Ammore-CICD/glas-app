@@ -8,7 +8,7 @@
  * - "home", like Home Screen widgets: a rounded card.
  *
  * Everything is white on black. The one color, --widget-attention, is for what can't wait: it's
- * time to leave, or the internet is gone.
+ * time to leave or to take a medication, or the internet is gone.
  */
 (function (root) {
 	const MINUTE = 60 * 1000;
@@ -49,6 +49,7 @@
 		mail: "<path d=\"M2.6 6.3 11 13.1a1.6 1.6 0 0 0 2 0l8.4-6.8A2.6 2.6 0 0 0 19 4.7H5a2.6 2.6 0 0 0-2.4 1.6z\"/><path d=\"M2.3 8.4v8.3A2.6 2.6 0 0 0 5 19.3h14a2.6 2.6 0 0 0 2.7-2.6V8.4l-7.6 6.2a3.4 3.4 0 0 1-4.2 0z\"/>",
 		car: "<path d=\"M5.4 5.9 3.9 10A2.8 2.8 0 0 0 2 12.6v5.2c0 .7.5 1.2 1.2 1.2h1.3c.7 0 1.2-.5 1.2-1.2v-1h12.6v1c0 .7.5 1.2 1.2 1.2h1.3c.7 0 1.2-.5 1.2-1.2v-5.2A2.8 2.8 0 0 0 20.1 10l-1.5-4.1A2.4 2.4 0 0 0 16.4 4.300H7.600a2.400 2.400 0 0 0-2.200 1.600zM6 9.800l1.200-3.300a.7.7 0 0 1 .6-.4h8.400c.3 0 .5.1.6.4L18 9.800zM6 14.700a1.300 1.300 0 1 1 0-2.600 1.300 1.300 0 0 1 0 2.600zm12 0a1.300 1.300 0 1 1 0-2.600 1.300 1.300 0 0 1 0 2.600z\" fill-rule=\"evenodd\"/>",
 		noWifi: "<g class=\"line\"><path d=\"M4.600 11.600a10.600 10.600 0 0 1 3.300-2.200M12.300 8.500a10.600 10.600 0 0 1 7.100 3.100M7.800 14.900a6 6 0 0 1 3.200-1.700M1.500 8.200A15 15 0 0 1 5 5.800M9.600 4.400a15 15 0 0 1 12.900 3.800M4 3l16 18\"/></g><circle cx=\"12\" cy=\"18.600\" r=\"1.700\"/>",
+		pill: "<g transform=\"rotate(45 12 12)\"><path d=\"M7 12V7a5 5 0 0 1 10 0v5z\"/><path class=\"line\" d=\"M8 12v5a4 4 0 0 0 8 0v-5\"/></g>",
 		bell: "<path d=\"M12 2.500a6.300 6.300 0 0 0-6.300 6.300c0 4.700-1.600 6.200-2.500 7.200-.7.800-.2 2 .9 2h15.800c1.100 0 1.600-1.200.9-2-.9-1-2.500-2.500-2.500-7.200A6.300 6.300 0 0 0 12 2.500zM9.400 19.300a2.700 2.700 0 0 0 5.200 0z\"/>"
 	};
 	const glyph = (name) => drawing("w-glyph", GLYPHS[name]);
@@ -401,6 +402,55 @@
 		}));
 	}
 
+	/*
+	 * Medication: { due, later, now, hour24 }. Both lists are [{ at, medications: [{ name, dose, note }] }],
+	 * by time. Everything that's due is there in full, however much it is: a dose cut short, or left out,
+	 * is a mistake waiting to happen. What's later is a summary.
+	 */
+
+	const DUE_ROWS = 6; // More than this at once close up: a line each, under their time.
+	const named = ({ name, dose }) => [name, dose].filter(Boolean).join(" ");
+
+	function some (medications, most) {
+		const more = medications.length - most;
+		return medications.slice(0, most).map(named).join(", ") + (more > 0 ? ` and ${more} more` : "");
+	}
+
+	function dueDoses ({ due, hour24 }) {
+		const crowded = due.reduce((count, { medications }) => count + medications.length, 0) > DUE_ROWS;
+		return box("w-doses", ...due.flatMap(({ at, medications }) => {
+			const time = () => box("w-detail", clock(at, hour24));
+			if (crowded) return [box("w-dose", time(), ...medications.map((medication) => box("w-dose-name w-dose-line", named(medication) + (medication.note ? ` (${medication.note})` : ""))))];
+			return medications.map((medication) => box("w-dose", box("w-between", box("w-dose-name", named(medication)), time()), medication.note ? box("w-soft", medication.note) : null));
+		}));
+	}
+
+	const laterDoses = (later, hour24) => (later.length > 0
+		? box("w-lines", ...later.slice(0, 3).map(({ at, medications }) => box("w-line", box("w-line-time", clock(at, hour24)), box("w-line-text", some(medications, 1)))))
+		: null);
+
+	function medicationNext ({ due, later, now, hour24 }) {
+		if (due.length > 0) return box("", box("w-row w-tight w-attention", glyph("pill"), box("w-title w-call", "Take now")), dueDoses({ due, hour24 }), laterDoses(later, hour24));
+		const [next, ...rest] = later;
+		return box("",
+			box("w-label", `Medication ${timeAway(Math.ceil((next.at - now) / MINUTE))}`),
+			box("w-upnext-title", some(next.medications, 2)),
+			box("w-heading w-soft", clock(next.at, hour24)),
+			laterDoses(rest, hour24));
+	}
+
+	function medicationCard ({ due, later, now, hour24 }) {
+		const [next] = later;
+		if (due.length === 0) {
+			return box("w-card w-notice", tile("pill"),
+				box("w-event-text", box("w-between", box("w-event-title", "Next dose"), box("w-detail", clock(next.at, hour24))), box("w-soft", some(next.medications, 2))));
+		}
+		return box("w-card",
+			box("w-row w-attention", tile("pill"), box("w-title w-call", "Take now")),
+			dueDoses({ due, hour24 }),
+			next ? box("w-detail w-dose-next", `Next at ${clock(next.at, hour24)}: ${some(next.medications, 1)}`) : null);
+	}
+
 	/* Mail: { messages: [{ from, subject, received }], more, now } */
 
 	function mailInbox ({ messages, more, now }) {
@@ -548,6 +598,13 @@
 			designs: {
 				ring: { family: "lock", name: "Ring", about: "The ring runs out as it gets close to leaving.", draw: commuteRing },
 				trip: { family: "home", name: "Trip", about: "The wait, then the drive, up to when you arrive.", draw: commuteTrip }
+			}
+		},
+		medication: {
+			name: "Medications",
+			designs: {
+				next: { family: "lock", name: "Next dose", about: "What to take now, then the rest of the day.", draw: medicationNext },
+				card: { family: "home", name: "Reminder", about: "A card with what to take now, or next.", draw: medicationCard }
 			}
 		},
 		mail: {

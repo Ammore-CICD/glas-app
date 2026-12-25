@@ -16,6 +16,7 @@ const MESSAGES = [
 	[/password should be at least/i, "Use a password of at least 8 characters."],
 	[/should be different/i, "Choose a password you haven't used for Lumina before."],
 	[/only request this after|rate limit|too many requests/i, "Too many tries. Wait a minute, then try again."],
+	[/mirrors_settings_check/i, "That's more than one mirror has room for. Remove something, then save again."],
 	[/failed to fetch|failed to send|network/i, "Can't reach Lumina. Check your connection and try again."]
 ];
 
