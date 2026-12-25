@@ -214,8 +214,14 @@ h1 {
   white-space: nowrap;
 }
 
-.group.linked {
+.group.linked,
+.group.ask {
   margin-top: 16px;
+}
+
+/* What opens under a row. */
+.under .row {
+  border-top: 0.5px solid var(--line);
 }
 
 .link-row {
@@ -656,7 +662,9 @@ details.hint b {
   text-align: center;
   opacity: 0.45;
   transform: scale(0.93);
-  transition: opacity 0.25s, transform 0.25s;
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
   scroll-snap-align: center;
   cursor: pointer;
 }

@@ -214,7 +214,7 @@ export function createGuide (app) {
 				const { location } = state.draft;
 				const open = state.search?.target === "location";
 				return `
-				${heading("Where is your mirror?", "For your weather.")}
+				${heading("Where is your mirror?", "For your weather and clock.")}
 				<div class="group">
 					${location ? `<div class="row"><span class="label">City</span>${place("location", location.name)}</div>` : ""}
 					${open ? app.searchHtml("Search for a city") : ""}

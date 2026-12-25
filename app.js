@@ -9,6 +9,7 @@ import { demoBackend, supabaseBackend } from "./backend.js";
 import { createGuide } from "./guide.js";
 import { mergeDrafts } from "./merge.js";
 import { createStyles, readStyle, styleToSave } from "./styles.js";
+import { createWifi } from "./wifi.js";
 
 // What an email link brought the person here for, read before Supabase takes the link apart:
 // confirming their account, choosing a new password, or a link that no longer works.
@@ -100,11 +101,12 @@ const MANAGED = ["style", "ownerName", "birthday", "location", "units", "timeFor
 const MAX_COMMUTES = 3; // The mirror shows the first three.
 const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
+const LOST_MS = 5 * 60000; // By then a mirror that can't find its Wi-Fi shows how to fix it.
 const REFRESH_MS = 15000;
 const SAVE_TRIES = 4; // when another phone keeps saving the same mirror
 
 const state = {
-	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, commute, style
+	screen: "loading", // loading, auth, forgot, checkEmail, newPassword, pair, choose, guide, settings, moved, commute, style, wifi
 	authMode: "signIn", // signIn or signUp
 	emailSentFor: "signUp", // what the check-your-email screen is about: signUp or reset
 	email: "",
@@ -117,7 +119,7 @@ const state = {
 	draft: null, // the settings form while it's being edited
 	saved: "", // the draft as last saved, to tell whether anything changed
 	commuteIndex: null, // the commute being edited
-	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute or the style
+	settingsScroll: 0, // where the settings were scrolled to, to come back to from a commute, the style or the Wi-Fi
 	search: null, // an open place search: { target: location, home or commute, query, results, message }
 	outlook: null, // the connected Outlook account: { email, needsReconnect }
 	outlookError: "",
@@ -146,9 +148,9 @@ function ago (ms) {
 }
 
 function status (mirror) {
-	if (!mirror?.last_seen_at) return { online: false, text: "Hasn't connected yet" };
+	if (!mirror?.last_seen_at) return { online: false, lost: false, text: "Hasn't connected yet" };
 	const age = Date.now() - Date.parse(mirror.last_seen_at);
-	return age < ONLINE_MS ? { online: true, text: "Online" } : { online: false, text: `Offline · last seen ${ago(age)}` };
+	return age < ONLINE_MS ? { online: true, lost: false, text: "Online" } : { online: false, lost: age > LOST_MS, text: `Offline · last seen ${ago(age)}` };
 }
 
 // "07:30" the way the mirror shows the time: "7:30 am" or "07:30".
@@ -439,6 +441,12 @@ function leaveCommute () {
 	state.error = "";
 }
 
+async function answerMoved (moved) {
+	const id = state.mirrorId;
+	await api.answerMoved(id, moved);
+	state.mirrors = state.mirrors.map((mirror) => (mirror.id === id ? { ...mirror, moved_at: null } : mirror));
+}
+
 const actions = {
 	async auth () {
 		const { email, password } = state;
@@ -611,7 +619,7 @@ const actions = {
 	pickPlace (element) {
 		const place = state.search.results[Number(element.dataset.index)];
 		const label = place.detail ? `${place.name}, ${place.detail}` : place.name;
-		if (state.search.target === "location") state.draft.location = { name: place.name, lat: place.lat, lon: place.lon };
+		if (state.search.target === "location") state.draft.location = { name: place.name, lat: place.lat, lon: place.lon, timezone: place.timezone };
 		else if (state.search.target === "home") state.draft.home = { label, placeId: place.placeId };
 		else Object.assign(editing(), { label, placeId: place.placeId });
 		state.search = null;
@@ -673,6 +681,40 @@ const actions = {
 	clearArrive () {
 		editing().arriveBy = "";
 		render();
+	},
+
+	// ----- after a move -----
+
+	// The city comes first: the search for the address looks near it.
+	moved () {
+		state.search = null;
+		state.error = "";
+		show("moved");
+	},
+
+	closeMoved () {
+		state.search = null;
+		state.error = "";
+		show("settings");
+	},
+
+	async notMoved () {
+		await busy(() => answerMoved(false));
+	},
+
+	async saveMoved () {
+		const problem = validate(state.draft);
+		if (problem) {
+			state.error = problem;
+			return render();
+		}
+		await busy(async () => {
+			if (dirty()) await saveDraft();
+			await answerMoved(true);
+			state.search = null;
+			flash("Saved. Your mirror updates in a few seconds.");
+			show("settings");
+		});
 	},
 
 	// ----- saving and the account -----
@@ -762,7 +804,8 @@ async function findCities (text) {
 			name: [place.name, place.admin1].filter(Boolean).join(", "),
 			detail: place.country ?? "",
 			lat: Math.round(place.latitude * 10000) / 10000,
-			lon: Math.round(place.longitude * 10000) / 10000
+			lon: Math.round(place.longitude * 10000) / 10000,
+			timezone: place.timezone
 		}));
 	} catch {
 		throw new Error("Can't search right now. Check your connection.");
@@ -882,8 +925,33 @@ function linkedCodeHtml () {
 }
 
 function statusHtml () {
-	const { online, text } = status(current());
-	return `<div class="status" id="status"><span class="dot ${online ? "on" : ""}"></span>${escapeHtml(text)}</div>`;
+	const { online, lost, text } = status(current());
+	return `
+		<div id="status">
+			<div class="status"><span class="dot ${online ? "on" : ""}"></span>${escapeHtml(text)}</div>
+			${lost ? "<p class=\"hint\">Moved it, or changed your Wi-Fi? Plug the mirror in, wait about five minutes, and scan the code it shows. Your settings stay.</p>" : ""}
+		</div>`;
+}
+
+// The mirror is on a network that isn't its home's: it has moved, or has a new router.
+function movedHtml () {
+	const asks = Boolean(current()?.moved_at);
+	return `
+		<div id="moved" data-asks="${asks}">${asks ? `
+			<div class="group ask">
+				<div class="row stacked"><span class="label">Did your mirror move?</span><span class="muted">It's on a different network. In a new home it needs its new city, for the weather and the clock.</span></div>
+				<button class="row link-row" data-action="moved">Yes, it moved</button>
+				<button class="row link-row" data-action="notMoved" ${state.busy ? "disabled" : ""}>No, it's the same place</button>
+			</div>` : ""}
+		</div>`;
+}
+
+function locationRow () {
+	const open = state.search?.target === "location";
+	return `
+		<div class="row"><span class="label">Location</span>
+			<button class="value-button" data-action="openSearch" data-target="location">${escapeHtml(state.draft.location?.name || DEFAULT_PLACE.name)} <span class="chevron">${open ? "⌃" : "›"}</span></button></div>
+			${open ? searchHtml("Search for a city") : ""}`;
 }
 
 // Slides up when there's something to save, or something wrong with it.
@@ -1057,13 +1125,13 @@ const screens = {
 	settings: () => {
 		const draft = state.draft;
 		const days = Array.from({ length: 31 }, (_, i) => i + 1);
-		const locationOpen = state.search?.target === "location";
 		return `
 		<header class="top">
 			${state.mirrors.length > 1 ? "<button class=\"link back\" data-action=\"allMirrors\">‹ Mirrors</button>" : ""}
 			<input class="title-input" data-field="name" value="${escapeHtml(draft.name)}" maxlength="60" aria-label="Mirror name">
 			${statusHtml()}
 		</header>
+		${movedHtml()}
 		${linkedCodeHtml()}
 
 		${styles.section()}
@@ -1082,11 +1150,10 @@ const screens = {
 
 		<h2 class="section-title">Weather</h2>
 		<div class="group">
-			<div class="row"><span class="label">Location</span>
-				<button class="value-button" data-action="openSearch" data-target="location">${escapeHtml(draft.location?.name || DEFAULT_PLACE.name)} <span class="chevron">${locationOpen ? "⌃" : "›"}</span></button></div>
-			${locationOpen ? searchHtml("Search for a city") : ""}
+			${locationRow()}
 			<div class="row"><span class="label">Units</span>${segmented("units", [["imperial", "°F"], ["metric", "°C"]], "Units")}</div>
 		</div>
+		<p class="hint">The clock is set to this city's time zone.</p>
 
 		<h2 class="section-title">Clock</h2>
 		<div class="group">
@@ -1128,6 +1195,12 @@ const screens = {
 		</div>
 		<p class="hint">How long the mirror waits after everyone has left before it goes dark.</p>
 
+		<h2 class="section-title">Wi-Fi</h2>
+		<div class="group">
+			<button class="row place" data-action="openWifi"><span>Change Wi-Fi</span><span class="muted"><span class="chevron">›</span></span></button>
+		</div>
+		<p class="hint">Switch your mirror to another network, or add the next one before you move.</p>
+
 		<h2 class="section-title">Software</h2>
 		<div class="group">
 			<div class="row"><span class="label">Get updates early</span>
@@ -1141,6 +1214,22 @@ const screens = {
 			<button class="link" data-action="signOut">Sign out</button>
 		</div>
 		${saveBar()}`;
+	},
+
+	moved: () => {
+		const { home, commutes, name } = state.draft;
+		return `
+		<header class="top">
+			<button class="link back" data-action="closeMoved">‹ ${escapeHtml(name.trim() || "Mirror")}</button>
+			<h1>Your mirror's new home</h1>
+		</header>
+		<div class="group">
+			${locationRow()}
+			${home || commutes.length > 0 ? homeRow() : ""}
+		</div>
+		<p class="hint">The weather and the clock go by the city.${home || commutes.length > 0 ? " Your commutes start from home. If where they go has changed too, change that in the mirror's settings." : ""}</p>
+		${errorHtml()}
+		<button class="button" data-action="saveMoved" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : "Save"}</button>`;
 	},
 
 	commute: () => {
@@ -1188,7 +1277,7 @@ const screens = {
 
 // The input that had focus, so it can have it back after the screen is redrawn.
 function focusKey (element) {
-	for (const attribute of ["data-field", "data-commute-field", "data-auth"]) {
+	for (const attribute of ["data-field", "data-commute-field", "data-auth", "data-wifi"]) {
 		const value = element?.getAttribute?.(attribute);
 		if (value) return `[${attribute}='${value}']`;
 	}
@@ -1230,6 +1319,8 @@ const guide = createGuide({
 screens.guide = guide.screen;
 const styles = createStyles({ state, actions, root, show, render, changed, saveBar, escapeHtml });
 screens.style = styles.screen;
+const wifi = createWifi({ state, actions, root, api, show, render, current, status, flash, escapeHtml });
+screens.wifi = wifi.screen;
 
 // ---------- events ----------
 
@@ -1254,6 +1345,8 @@ function onInput (event) {
 		target.value = state.code;
 	} else if (target.hasAttribute("data-search")) {
 		searchPlaces(target.value);
+	} else if (target.dataset.wifi) {
+		wifi.input(target);
 	} else if (target.dataset.commuteField && editing()) {
 		editing()[target.dataset.commuteField] = target.value;
 		changed();
@@ -1277,9 +1370,11 @@ setInterval(async () => {
 	try {
 		const fresh = (await api.mirrors()).find((mirror) => mirror.id === state.mirrorId);
 		if (!fresh) return;
-		state.mirrors = state.mirrors.map((mirror) => (mirror.id === fresh.id ? { ...mirror, last_seen_at: fresh.last_seen_at } : mirror));
+		state.mirrors = state.mirrors.map((mirror) => (mirror.id === fresh.id ? { ...mirror, last_seen_at: fresh.last_seen_at, moved_at: fresh.moved_at } : mirror));
 		const line = root.querySelector("#status");
 		if (line) line.outerHTML = statusHtml();
+		const moved = root.querySelector("#moved");
+		if (moved && moved.dataset.asks !== String(Boolean(fresh.moved_at))) moved.outerHTML = movedHtml();
 	} catch {
 		// Offline for a moment: try again next time.
 	}

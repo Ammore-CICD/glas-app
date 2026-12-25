@@ -4,8 +4,9 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
 import { SUPABASE_KEY, SUPABASE_URL } from "./config.js";
+import { openWifiLink } from "./wifi-link.js";
 
-const MIRROR_COLUMNS = "id, name, settings, settings_version, last_seen_at";
+const MIRROR_COLUMNS = "id, name, settings, settings_version, last_seen_at, moved_at";
 
 // Supabase's messages, in plainer words.
 const MESSAGES = [
@@ -124,6 +125,16 @@ export function supabaseBackend () {
 				.select(MIRROR_COLUMNS).maybeSingle());
 		},
 
+		// Whether the mirror moved, once it's on a network that isn't its home. See moved_at.
+		async answerMoved (id, moved) {
+			check(await client.rpc("answer_moved", { p_mirror_id: id, p_moved: moved }));
+		},
+
+		// A conversation with the mirror about its Wi-Fi: see wifi-link.js.
+		openWifi (id) {
+			return openWifiLink(async (name, values) => check(await client.rpc(name, values)), id);
+		},
+
 		async unpair (id) {
 			check(await client.rpc("unpair_mirror", { p_mirror_id: id }));
 		}
@@ -136,12 +147,55 @@ const DEMO_PLACES = [
 	{ placeId: "demo-place-station", name: "30th Street Station", address: "Philadelphia, PA, USA" }
 ];
 
+// The demo's mirror and the networks around it. "Rowhouse Guest" has no internet, "Linden 2" takes no
+// password, and every other one takes any.
+function demoWifi (pause) {
+	const hex = (name) => [...new TextEncoder().encode(name)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+	const around = [["Rowhouse", 82, "wpa"], ["Rowhouse Guest", 71, "open"], ["Café 24", 55, "wpa"], ["Linden 2", 28, "wpa"]]
+		.map(([name, signal, kind]) => ({ ssid: hex(name), name, signal, kind }));
+	let saved = [{ id: "rowhouse", ssid: hex("Rowhouse"), name: "Rowhouse", on: true }];
+	const standing = (result) => ({ ...result, on: saved.find(({ on }) => on).name, cable: false, only24: true, networks: around, saved: saved.map((network) => ({ ...network })) });
+	const add = (name) => {
+		const network = { id: `demo-${Date.now()}`, ssid: hex(name), name, on: false };
+		saved = [...saved.filter((other) => other.name !== name), network];
+		return network;
+	};
+	const does = {
+		look: () => ({}),
+		save: ({ name }) => add(name) && { result: "saved" },
+		forget ({ id }) {
+			saved = saved.filter((network) => network.id !== id);
+			return { result: "forgotten" };
+		},
+		join ({ id, ssid }) {
+			const { name } = [...saved, ...around].find((network) => (id ? network.id === id : network.ssid === ssid));
+			if (name === "Rowhouse Guest") return { result: "noInternet", back: true };
+			if (name === "Linden 2") return { result: "password", back: true };
+			const network = saved.find((other) => other.id === id) ?? add(name);
+			saved = saved.map((other) => ({ ...other, on: other.id === network.id }));
+			return { result: "joined" };
+		}
+	};
+	return () => ({
+		async answer () {
+			await pause(1500);
+			return standing();
+		},
+		async ask (question) {
+			await pause(question.do === "join" ? 3000 : 900);
+			return standing(does[question.do](question));
+		},
+		close () {}
+	});
+}
+
 export function demoBackend () {
 	const pause = (ms = 350) => new Promise((resolve) => setTimeout(resolve, ms));
 	const copy = (value) => JSON.parse(JSON.stringify(value));
 	let signedIn = false;
 	let mirrors = [];
 	let outlook = null;
+	const openWifi = demoWifi(pause);
 
 	return {
 		demo: true,
@@ -181,6 +235,7 @@ export function demoBackend () {
 
 		async mirrors () {
 			await pause(150);
+			for (const mirror of mirrors) mirror.last_seen_at = new Date().toISOString();
 			return copy(mirrors);
 		},
 
@@ -210,7 +265,8 @@ export function demoBackend () {
 			if (code.replace(/[^a-z0-9]/gi, "").length !== 6) {
 				throw new Error("No mirror is showing that code. Check the code on the mirror and try again.");
 			}
-			const mirror = { id: `demo-${Date.now()}`, name: "Mirror", settings: {}, settings_version: 1, last_seen_at: new Date().toISOString() };
+			const mirror = { id: `demo-${Date.now()}`, name: "Mirror", settings: {}, settings_version: 1, last_seen_at: new Date().toISOString(), moved_at: null };
+			if (new URLSearchParams(location.search).has("moved")) mirror.moved_at = mirror.last_seen_at;
 			mirrors.push(mirror);
 			return { id: mirror.id, name: mirror.name };
 		},
@@ -220,6 +276,15 @@ export function demoBackend () {
 			const mirror = mirrors.find((candidate) => candidate.id === id);
 			Object.assign(mirror, { name, settings: copy(settings), settings_version: mirror.settings_version + 1, last_seen_at: new Date().toISOString() });
 			return copy(mirror);
+		},
+
+		async answerMoved (id) {
+			await pause();
+			mirrors.find((mirror) => mirror.id === id).moved_at = null;
+		},
+
+		async openWifi () {
+			return openWifi();
 		},
 
 		async unpair (id) {
