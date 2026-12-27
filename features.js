@@ -68,13 +68,17 @@ export function createFeatures (app) {
 	}, true); // Scrolling doesn't bubble.
 
 	// Turning the phone sideways shows every tab at once, and turning it back starts the row from the
-	// beginning, so bring the chosen one back. Only when the width changes: the keyboard changes the height.
+	// beginning, so bring the chosen one back. A page that's slow to draw can miss both turns, but not that
+	// the row lost its place. The keyboard only changes the height, and leaves the row where it is.
 	let width = document.documentElement.clientWidth;
 	window.addEventListener("resize", () => {
-		if (document.documentElement.clientWidth === width) return;
+		const turned = document.documentElement.clientWidth !== width;
 		width = document.documentElement.clientWidth;
-		if (row()) center("instant");
-		else centered = null; // On another screen: mount does it on the way back.
+		if (!row()) {
+			if (turned) centered = null; // On another screen: mount does it on the way back.
+		} else if (turned || (scrolled > 0 && row().scrollLeft === 0)) {
+			center("instant");
+		}
 	});
 
 	// On a keyboard the tabs are one stop, and the arrows go from one to the next.
