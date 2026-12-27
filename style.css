@@ -383,6 +383,13 @@ details.hint b {
   box-shadow: var(--raised);
 }
 
+/* On the narrowest phones, four choices next to a label need the room. */
+@media (max-width: 359px) {
+  .segmented button {
+    padding-inline: 6px;
+  }
+}
+
 .switch {
   position: relative;
   flex: none;

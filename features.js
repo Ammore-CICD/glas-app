@@ -67,6 +67,16 @@ export function createFeatures (app) {
 		if (event.target.hasAttribute?.("data-tabs")) scrolled = event.target.scrollLeft;
 	}, true); // Scrolling doesn't bubble.
 
+	// Turning the phone sideways shows every tab at once, and turning it back starts the row from the
+	// beginning, so bring the chosen one back. Only when the width changes: the keyboard changes the height.
+	let width = document.documentElement.clientWidth;
+	window.addEventListener("resize", () => {
+		if (document.documentElement.clientWidth === width) return;
+		width = document.documentElement.clientWidth;
+		if (row()) center("instant");
+		else centered = null; // On another screen: mount does it on the way back.
+	});
+
 	// On a keyboard the tabs are one stop, and the arrows go from one to the next.
 	root.addEventListener("keydown", (event) => {
 		const tab = event.target.closest?.("[data-tabs] [data-feature]");
