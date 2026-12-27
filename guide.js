@@ -324,6 +324,9 @@ export function createGuide (app) {
 			enter(steps().includes(at) ? at : "away");
 		},
 
+		// Saves what's changed now, in turn with the answers.
+		save: saveNow,
+
 		// They typed or picked something. The question isn't drawn again, only what follows from it.
 		changed () {
 			app.root.querySelector(".guide-foot").innerHTML = footHtml();

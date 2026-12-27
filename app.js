@@ -100,7 +100,7 @@ const SLEEP = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [300, "5 min"]];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MANAGED = ["style", "ownerName", "birthday", "location", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "medications", "news", "sleepAfterSeconds", "earlyUpdates"];
+const MANAGED = ["style", "ownerName", "birthday", "location", "timezone", "units", "timeFormat", "holidays", "calendars", "outlookAgenda", "outlookMail", "home", "commutes", "medications", "news", "sleepAfterSeconds", "earlyUpdates"];
 const MAX_COMMUTES = 3; // The mirror shows the first three.
 const DEFAULT_PLACE = { name: "Philadelphia", lat: 39.9526, lon: -75.1652 }; // The mirror's weather until one is set.
 const ONLINE_MS = 30000;
@@ -196,6 +196,7 @@ function toDraft (mirror) {
 		birthdayMonth: Number(month) || 0,
 		birthdayDay: Number(day) || 0,
 		location: settings.location ?? null,
+		timezone: settings.timezone ?? "", // the phone's when it paired the mirror, for until there's a city
 		units: settings.units ?? "imperial",
 		timeFormat: settings.timeFormat ?? 12,
 		holidays: settings.holidays ?? true,
@@ -231,6 +232,7 @@ function fromDraft (draft, previous) {
 	if (ownerName) settings.ownerName = ownerName;
 	if (draft.birthdayMonth && draft.birthdayDay) settings.birthday = `${pad(draft.birthdayMonth)}-${pad(draft.birthdayDay)}`;
 	if (draft.location) settings.location = draft.location;
+	if (draft.timezone) settings.timezone = draft.timezone;
 	const calendarUrl = draft.calendarUrl.trim();
 	settings.calendars = calendarUrl ? [{ name: "Calendar", url: calendarUrl }] : [];
 	if (draft.home) settings.home = draft.home;
@@ -463,6 +465,14 @@ function leaveCommute () {
 	state.error = "";
 }
 
+// Whoever pairs a mirror is standing at it, so it's in their phone's time zone. Its clock is right from
+// then on, even if they never choose a city. If this doesn't reach the cloud, their next answer in the
+// guide takes it along.
+function givePhonesTimeZone () {
+	state.draft.timezone = new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+	guide.save().catch(() => {});
+}
+
 async function answerMoved (moved) {
 	const id = state.mirrorId;
 	await api.answerMoved(id, moved);
@@ -549,6 +559,7 @@ const actions = {
 			state.linkedCode = "";
 			state.code = "";
 			await loadMirrors(id);
+			if (state.mirrorId === id) givePhonesTimeZone();
 		});
 	},
 
@@ -970,6 +981,14 @@ function locationRow () {
 			${open ? searchHtml("Search for a city") : ""}`;
 }
 
+// Where the mirror's time comes from: its city or, until there is one, the phone that paired it.
+function clockHint () {
+	const { location, timezone } = state.draft;
+	if (location || !timezone) return "The clock follows the city you choose under Weather.";
+	const zone = timezone.split("/").at(-1).replaceAll("_", " "); // "America/New_York"
+	return `The clock is on ${escapeHtml(zone)} time, like your phone when you connected the mirror. Once you choose a city under Weather, it follows that.`;
+}
+
 // Slides up when there's something to save, or something wrong with it.
 function saveBar () {
 	return `
@@ -1065,14 +1084,14 @@ const panels = {
 			${locationRow()}
 			<div class="row"><span class="label">Units</span>${segmented("units", [["imperial", "°F"], ["metric", "°C"]], "Units")}</div>
 		</div>
-		<p class="hint">The clock is set to this city's time zone.</p>`,
+		<p class="hint">${state.draft.location ? "The clock is set to this city's time zone." : "Choose your mirror's city. The clock follows it too."}</p>`,
 
 	clock: () => `
 		<h2 class="section-title">Clock</h2>
 		<div class="group">
 			<div class="row"><span class="label">Format</span>${segmented("timeFormat", [[12, "12-hour"], [24, "24-hour"]], "Clock format", true)}</div>
 		</div>
-		<p class="hint">The clock follows the city you choose under Weather.</p>`,
+		<p class="hint">${clockHint()}</p>`,
 
 	calendar: () => `
 		<h2 class="section-title">Calendar</h2>
